@@ -28,3 +28,11 @@
 介面語言跟隨 Harness 語系：英文語系讀 `en-US` 資料，其餘讀 `zh-TW`。要改語言直接調整 `client.js` 的 `resolveLanguage`。
 
 用 `plugin_manager install_bundle` 安裝此資料夾，或在 **Plugins** → **Add plugin** 選擇這個目錄。
+
+## 檢查
+
+每次 push 到 `main`（或開 PR）時，GitHub Actions 會執行 `.github/workflows/check.yml`：`node --check` 檢查兩支 JS、驗證 locale/package JSON、確認 `package.json` 宣告的檔案都存在。
+
+## 授權
+
+MIT，見 [LICENSE](LICENSE)。

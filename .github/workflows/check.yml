@@ -1,0 +1,35 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show node version
+        run: node --version
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check index.js
+          node --check client.js
+
+      - name: Validate JSON resources
+        run: |
+          node -e "for (const f of ['package.json','locale/en.json','locale/zh.json']) { JSON.parse(require('node:fs').readFileSync(f, 'utf8')); console.log('ok', f) }"
+
+      - name: Check declared files exist
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const files = pkg.files.filter((f) => !f.includes('*'));
+            const missing = files.filter((f) => !fs.existsSync(f));
+            if (missing.length) { console.error('missing:', missing); process.exit(1) }
+            console.log('all declared files exist');
+          "
