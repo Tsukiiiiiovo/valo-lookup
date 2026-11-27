@@ -1,6 +1,6 @@
 {
   "name": "@local/valorant-lookup",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Look up Valorant agent abilities and map callouts from the public Valorant API at runtime.",

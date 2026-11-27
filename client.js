@@ -82,6 +82,16 @@ window.__ModuleLoader__.load({
       noMine: '還沒有投稿。',
       community: '社群',
       refreshLoginNote: '重新整理頁面後需要重新登入。',
+      review: '審核',
+      reviewTitle: '待審投稿',
+      adminToken: '管理金鑰',
+      adminLoad: '載入',
+      adminDenied: '金鑰不正確。',
+      adminEmpty: '沒有待審投稿。',
+      approve: '通過',
+      reject: '退回',
+      submittedBy: '投稿者',
+      clearToken: '清除金鑰',
     };
 
     const EN = {
@@ -152,6 +162,16 @@ window.__ModuleLoader__.load({
       noMine: 'No submissions yet.',
       community: 'Community',
       refreshLoginNote: 'Reloading the page signs you out.',
+      review: 'Review',
+      reviewTitle: 'Pending submissions',
+      adminToken: 'Admin token',
+      adminLoad: 'Load',
+      adminDenied: 'The token is not valid.',
+      adminEmpty: 'Nothing pending.',
+      approve: 'Approve',
+      reject: 'Reject',
+      submittedBy: 'By',
+      clearToken: 'Clear token',
     };
 
     let lang = 'zh-TW';
@@ -239,6 +259,8 @@ window.__ModuleLoader__.load({
                 .map(clean)
                 .filter(Boolean);
           const video = entry.video && typeof entry.video === 'object' ? entry.video : {};
+          const videoId = String(video.id || '').trim();
+          const explicitProvider = String(video.provider || '').toLowerCase();
           return {
             id,
             title: clean(entry.title) || id,
@@ -249,8 +271,8 @@ window.__ModuleLoader__.load({
             steps,
             demo: !!entry.demo,
             video: {
-              provider: String(video.provider || (video.id ? 'youtube' : '')).toLowerCase(),
-              id: String(video.id || '').trim(),
+              provider: explicitProvider || (/^BV[0-9A-Za-z]{10}$/.test(videoId) ? 'bilibili' : videoId ? 'youtube' : ''),
+              id: videoId,
               start: Number(video.start) || 0,
               end: Number(video.end) || 0,
               full: String(video.full || '').trim(),
@@ -536,8 +558,9 @@ window.__ModuleLoader__.load({
       const rows = props.rows || [];
       const total = props.total || 0;
       const [view, setView] = React.useState('list');
-      const [auth, setAuth] = React.useState(null);
       const [authForm, setAuthForm] = React.useState({ mode: 'login', email: '', password: '', busy: false, error: '' });
+      const auth = props.auth;
+      const setAuth = props.onAuth;
       const [form, setForm] = React.useState({
         title: '',
         map: '',
@@ -552,23 +575,65 @@ window.__ModuleLoader__.load({
       });
       const [submitState, setSubmitState] = React.useState({ busy: false, error: '', done: '' });
       const [mine, setMine] = React.useState({ busy: false, error: '', rows: [] });
+      const [adminInput, setAdminInput] = React.useState('');
+      const adminToken = props.adminToken;
+      const setAdminToken = props.onAdminToken;
+      const [admin, setAdmin] = React.useState({ busy: false, error: '', rows: [] });
+      const [reviewing, setReviewing] = React.useState('');
+
+      const inflightRef = React.useRef([]);
 
       const request = React.useCallback(function (path, options) {
-        return fetch(API_BASE + path, options).then(async function (response) {
-          const raw = await response.text();
-          let body = null;
-          try {
-            body = raw ? JSON.parse(raw) : null;
-          } catch {
-            body = null;
-          }
-          if (!response.ok) {
-            const failure = new Error((body && body.error) || 'HTTP ' + response.status);
-            failure.status = response.status;
-            throw failure;
-          }
-          return body;
-        });
+        const controller = new AbortController();
+        inflightRef.current.push(controller);
+        const timer = setTimeout(function () {
+          controller.abort();
+        }, TIMEOUT);
+        const init = Object.assign({}, options || {});
+        init.signal = controller.signal;
+        return fetch(API_BASE + path, init)
+          .then(async function (response) {
+            const raw = await response.text();
+            let body = null;
+            try {
+              body = raw ? JSON.parse(raw) : null;
+            } catch {
+              body = null;
+            }
+            if (!response.ok) {
+              const failure = new Error((body && body.error) || 'HTTP ' + response.status);
+              failure.status = response.status;
+              throw failure;
+            }
+            return body;
+          })
+          .catch(function (error) {
+            if (error && error.name === 'AbortError') {
+              const timeoutError = new Error(t('timeout'));
+              timeoutError.status = 0;
+              throw timeoutError;
+            }
+            throw error;
+          })
+          .finally(function () {
+            clearTimeout(timer);
+            inflightRef.current = inflightRef.current.filter(function (item) {
+              return item !== controller;
+            });
+          });
+      }, []);
+
+      React.useEffect(function () {
+        return function () {
+          inflightRef.current.forEach(function (controller) {
+            try {
+              controller.abort();
+            } catch {
+              // ignore
+            }
+          });
+          inflightRef.current = [];
+        };
       }, []);
 
       const setField = function (key, value) {
@@ -649,7 +714,7 @@ window.__ModuleLoader__.load({
             ability: form.ability.trim(),
             steps,
             video: {
-              provider: 'youtube',
+              provider: /^BV[0-9A-Za-z]{10}$/.test(form.videoId.trim()) ? 'bilibili' : 'youtube',
               id: form.videoId.trim(),
               start: Number(form.start) || 0,
               end: Number(form.end) || 0,
@@ -663,6 +728,12 @@ window.__ModuleLoader__.load({
             props.onRefresh();
           })
           .catch(function (error) {
+            if (error.status === 401) {
+              setAuth(null);
+              setView('auth');
+              setSubmitState({ busy: false, error: t('needLogin'), done: '' });
+              return;
+            }
             setSubmitState({ busy: false, error: error.message, done: '' });
           });
       };
@@ -679,6 +750,12 @@ window.__ModuleLoader__.load({
             setMine({ busy: false, error: '', rows: (body && body.lineups) || [] });
           })
           .catch(function (error) {
+            if (error.status === 401) {
+              setAuth(null);
+              setView('auth');
+              setMine({ busy: false, error: '', rows: [] });
+              return;
+            }
             setMine({ busy: false, error: error.message, rows: [] });
           });
       };
@@ -689,6 +766,57 @@ window.__ModuleLoader__.load({
         }
         setAuth(null);
         setView('list');
+      };
+
+      const loadAdmin = function (token) {
+        const value = String(token || '').trim();
+        if (!value) {
+          setView('admin');
+          return;
+        }
+        setAdmin({ busy: true, error: '', rows: [] });
+        setView('admin');
+        request('/api/admin/pending', { headers: { 'x-admin-token': value } })
+          .then(function (body) {
+            setAdminToken(value);
+            setAdmin({ busy: false, error: '', rows: (body && body.lineups) || [] });
+          })
+          .catch(function (error) {
+            if (error.status === 403) setAdminToken('');
+            setAdmin(function (previous) {
+              return {
+                busy: false,
+                error: error.status === 403 ? t('adminDenied') : error.message,
+                rows: previous.rows,
+              };
+            });
+          });
+      };
+
+      const review = function (id, action) {
+        if (reviewing) return;
+        setReviewing(id);
+        request('/api/admin/review', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-admin-token': adminToken },
+          body: JSON.stringify({ id, action }),
+        })
+          .then(function () {
+            setAdmin(function (previous) {
+              return {
+                busy: false,
+                error: '',
+                rows: previous.rows.filter(function (row) { return row.id !== id; }),
+              };
+            });
+            props.onRefresh();
+          })
+          .catch(function (error) {
+            setAdmin(function (previous) { return { ...previous, busy: false, error: error.message }; });
+          })
+          .finally(function () {
+            setReviewing('');
+          });
       };
 
       const tools = h(
@@ -724,6 +852,7 @@ window.__ModuleLoader__.load({
               t('contribute'),
             ),
             h('button', { type: 'button', className: 'dsv-mini', onClick: loadMine }, t('mySubmissions')),
+            h('button', { type: 'button', className: 'dsv-mini', onClick: function () { setView('admin'); } }, t('review')),
           ),
           auth ? h('button', { type: 'button', className: 'dsv-mini', onClick: signOut }, t('signOut')) : null,
         ),
@@ -878,8 +1007,98 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'dsv-mini', onClick: function () { setView('list'); } }, t('backToList')),
           ),
         );
+      } else if (view === 'admin') {
+        content.push(
+          h(
+            'form',
+            {
+              key: 'admin-form',
+              className: 'dsv-form',
+              onSubmit: function (event) {
+                event.preventDefault();
+                loadAdmin(adminInput);
+              },
+            },
+            h('div', { className: 'dsv-card-meta' }, t('reviewTitle')),
+            h(
+              'label',
+              { className: 'dsv-field' },
+              h('span', { className: 'dsv-field-label' }, t('adminToken')),
+              h('input', {
+                className: 'dsv-input',
+                type: 'password',
+                value: adminInput,
+                placeholder: 'ADMIN_TOKEN',
+                onChange: function (event) { setAdminInput(event.target.value); },
+              }),
+            ),
+            h(
+              'div',
+              { className: 'dsv-actions' },
+              h('button', { type: 'submit', className: 'dsv-primary', disabled: admin.busy }, t('adminLoad')),
+              adminToken
+                ? h('button', {
+                    type: 'button',
+                    className: 'dsv-mini',
+                    onClick: function () {
+                      setAdminToken('');
+                      setAdminInput('');
+                      setAdmin({ busy: false, error: '', rows: [] });
+                    },
+                  }, t('clearToken'))
+                : null,
+              h('button', { type: 'button', className: 'dsv-mini', onClick: function () { setView('list'); } }, t('backToList')),
+            ),
+          ),
+        );
+        if (admin.error) {
+          content.push(
+            h(
+              'div',
+              { key: 'admin-error', className: 'dsv-banner dsv-banner-error', role: 'alert' },
+              h('span', { className: 'dsv-banner-text' }, admin.error),
+            ),
+          );
+        }
+        if (admin.busy) {
+          content.push(h('div', { key: 'admin-busy', className: 'dsv-status' }, t('loading')));
+        } else if (adminToken && !admin.rows.length && !admin.error) {
+          content.push(h('div', { key: 'admin-empty', className: 'dsv-status' }, t('adminEmpty')));
+        }
+        for (const row of admin.rows) {
+          const payload = row.payload || {};
+          const steps = Array.isArray(payload.steps) ? payload.steps : [];
+          content.push(
+            h(
+              'div',
+              { key: row.id, className: 'dsv-card' },
+              h(
+                'div',
+                { className: 'dsv-card-body', style: { paddingTop: 10 } },
+                h('div', { className: 'dsv-ability-name' }, payload.title || row.id),
+                h(
+                  'div',
+                  { className: 'dsv-card-meta' },
+                  [payload.map, payload.site, payload.agent, payload.ability].filter(Boolean).join(' · '),
+                ),
+                steps.length
+                  ? h('ol', { className: 'dsv-steps' }, steps.map(function (step, index) { return h('li', { key: index }, step); }))
+                  : null,
+                h('div', { className: 'dsv-field-label' }, t('submittedBy') + ': ' + (row.email || '')),
+                h(
+                  'div',
+                  { className: 'dsv-actions', style: { marginTop: 8 } },
+                  h('button', { type: 'button', className: 'dsv-mini', disabled: reviewing === row.id, onClick: function () { review(row.id, 'approve'); } }, t('approve')),
+                  h('button', { type: 'button', className: 'dsv-mini', disabled: reviewing === row.id, onClick: function () { review(row.id, 'reject'); } }, t('reject')),
+                ),
+              ),
+            ),
+          );
+        }
       } else {
-        if (props.status === 'error' && !total) {
+        if (props.status === 'loading' && !total) {
+          content.push(h('div', { key: 'l-loading', className: 'dsv-status', role: 'status' }, t('lineupsLoading')));
+        } else if (props.status === 'error' && !total) {
           content.push(
             h(
               'div',
@@ -949,6 +1168,8 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = React.useState('');
       const [expanded, setExpanded] = React.useState('');
       const [auto, setAuto] = React.useState(false);
+      const [auth, setAuth] = React.useState(null);
+      const [adminToken, setAdminToken] = React.useState('');
       const [state, setState] = React.useState({
         status: 'idle',
         agents: [],
@@ -966,6 +1187,7 @@ window.__ModuleLoader__.load({
       const abortRef = React.useRef(null);
       const lineupsAbortRef = React.useRef(null);
       const lineupsReqRef = React.useRef(0);
+      const lineupsStatusRef = React.useRef('idle');
       const fetchedAtRef = React.useRef(0);
       const wasOpenRef = React.useRef(false);
       const autoLoadedRef = React.useRef(false);
@@ -1099,10 +1321,16 @@ window.__ModuleLoader__.load({
         [open, tab, lineups.status, runLineups],
       );
 
+      React.useEffect(function () {
+        lineupsStatusRef.current = lineups.status;
+      }, [lineups.status]);
+
       React.useEffect(
         function () {
           if (!open || tab !== 'lineups' || !auto) return undefined;
-          const timer = window.setInterval(function () { runLineups(); }, POLL);
+          const timer = window.setInterval(function () {
+            if (lineupsStatusRef.current !== 'loading') runLineups();
+          }, POLL);
           return function () { window.clearInterval(timer); };
         },
         [open, tab, auto, runLineups],
@@ -1229,21 +1457,7 @@ window.__ModuleLoader__.load({
       const body = [];
 
       if (tab === 'lineups') {
-        body.push(
-          h(LineupsView, {
-            key: 'lineups-view',
-            rows: lineupRows,
-            total: lineups.entries.length,
-            status: lineups.status,
-            error: lineups.error,
-            onRefresh: runLineups,
-            auto: auto,
-            onAutoChange: setAuto,
-            stamp: lineupStamp,
-            expanded: expanded,
-            onToggle: toggle,
-          }),
-        );
+        // LineupsView is mounted outside this body so sign-in state survives tab switches.
       } else if (busy && !hasData) {
         body.push(h('div', { key: 'loading', className: 'dsv-status', role: 'status' }, t('loading')));
       } else if (state.status === 'error' && !hasData) {
@@ -1377,6 +1591,26 @@ window.__ModuleLoader__.load({
         ? (lineupStamp ? t('updated', 'GitHub', lineupStamp) : 'GitHub')
         : (stampText ? t('updated', SOURCE, stampText) : SOURCE);
 
+      const onPanelKeyDown = function (event) {
+        if (event.key !== 'Tab' || !panelRef.current) return;
+        const nodes = panelRef.current.querySelectorAll(
+          'button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])',
+        );
+        const focusable = Array.prototype.filter.call(nodes, function (element) {
+          return !element.disabled && element.offsetParent !== null;
+        });
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      };
+
       return h(
         React.Fragment,
         null,
@@ -1384,7 +1618,7 @@ window.__ModuleLoader__.load({
         open
           ? h(
               'section',
-              { key: 'panel', ref: panelRef, className: 'dsv-panel', 'aria-label': t('title'), role: 'dialog' },
+              { key: 'panel', ref: panelRef, className: 'dsv-panel', 'aria-label': t('title'), role: 'dialog', onKeyDown: onPanelKeyDown },
               h(
                 'header',
                 { className: 'dsv-head' },
@@ -1446,7 +1680,31 @@ window.__ModuleLoader__.load({
                   t('tabLineups'),
                 ),
               ),
-              h('div', { className: 'dsv-body' }, body),
+              h(
+                'div',
+                { className: 'dsv-body' },
+                body,
+                h(
+                  'div',
+                  { key: 'lineups-holder', style: { display: tab === 'lineups' ? 'contents' : 'none' } },
+                  h(LineupsView, {
+                    rows: lineupRows,
+                    total: lineups.entries.length,
+                    status: lineups.status,
+                    error: lineups.error,
+                    onRefresh: runLineups,
+                    auto: auto,
+                    onAutoChange: setAuto,
+                    stamp: lineupStamp,
+                    expanded: expanded,
+                    onToggle: toggle,
+                    auth: auth,
+                    onAuth: setAuth,
+                    adminToken: adminToken,
+                    onAdminToken: setAdminToken,
+                  }),
+                ),
+              ),
               h('footer', { className: 'dsv-foot' }, h('span', null, updated), h('span', null, t('hint'))),
             )
           : null,

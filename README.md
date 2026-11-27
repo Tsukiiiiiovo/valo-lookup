@@ -62,7 +62,9 @@
 
 ### 審核
 
-通過 `ADMIN_TOKEN` 呼叫 API（面板目前沒有管理介面）：
+面板內建審核：**點位教學** 分頁 → **審核** → 貼上 `server/.admin-token` 的內容 → **載入待審**，就能直接按 **通過** 或 **退回**（金鑰只存在記憶體，重新整理就清除）。
+
+也可以用 API：
 
 ```powershell
 $admin = (Get-Content server\.admin-token -Raw).Trim()
@@ -143,9 +145,9 @@ npx wrangler deploy
 
 ### 已知限制
 
-- **`.workers.dev` 在中國大陸多數網路連不上**。要給中國大陸使用者用，得綁自己的網域（Cloudflare 自訂網域仍可能不穩）。
+- **`.workers.dev` 在中國大陸多數網路連不上**。要給中國大陸使用者用，得綁自己的網域（Cloudflare 自訂網域仍可能不穩）；目前以香港／有代理的網路為主。
 - 目前**沒有寄信驗證**：Email 只當帳號識別，沒有驗證信。要加驗證需要接 Resend/Brevo 之類服務並設定寄件網域。
-- 審核目前靠 API（`x-admin-token`），面板裡還沒有管理介面。
+- 點位列表讀取的 GitHub raw 網址在中國大陸也不通，會退到 jsDelivr；兩者都失敗時「點位教學」只能顯示社群 API 的內容或錯誤提示。
 
 ## 授權
 
