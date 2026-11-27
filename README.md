@@ -4,10 +4,50 @@
 
 - **特務技能**：每位特務的 C / Q / E / X 技能名稱與效果說明，可用特務名、角色（先鋒、守衛、控場、決鬥）或技能文字搜尋。
 - **地圖報點**：各地圖的區域（A / B / C / 中 / 攻擊方 / 防守方）與報點名稱，可用地圖名、區域或報點搜尋。
+- **點位教學**：自己維護的道具點位，含文字步驟、投擲方式與影片片段；不開遊戲也能對照練習，影片只看你要的那一段，也能跳去看完整版。
 
 ## 資料來源與隱私
 
 資料不是內建的：打開面板時才向公開服務 **valorant-api.com** 讀取（`/v1/agents`、`/v1/maps`），只在目前頁面的記憶體暫存 10 分鐘，**不寫入磁碟、不使用 localStorage**。因此需要連網；離線或 API 失敗時面板會顯示原因與「重試」按鈕。
+
+## 點位資料（`data/lineups.json`）
+
+點位不是寫死在程式裡，而是這個 repo 的 `data/lineups.json`。面板開啟「點位教學」分頁時，會依序嘗試：
+
+1. `https://cdn.jsdelivr.net/gh/Tsukiiiiiovo/valo-lookup@main/data/lineups.json`（CDN，一般使用者較快）
+2. `https://raw.githubusercontent.com/Tsukiiiiiovo/valo-lookup/main/data/lineups.json`（即時版本）
+
+一筆點位的格式：
+
+```json
+{
+  "id": "ascent-a-omen-smoke",
+  "map": "義境空島",
+  "site": "A",
+  "agent": "歐門",
+  "ability": "幽暗籠罩",
+  "title": "A 大廳丟 A 點煙",
+  "steps": ["站在 A 大廳木箱左後角、背貼牆", "準星對準右上方牆縫上緣", "往前走一步跑投"],
+  "video": {
+    "provider": "youtube",
+    "id": "VIDEO_ID",
+    "start": 74,
+    "end": 96,
+    "full": "https://www.youtube.com/watch?v=VIDEO_ID"
+  },
+  "demo": false
+}
+```
+
+- `video.start` / `video.end`：片段起訖秒數。YouTube 會用 `start`/`end` 內嵌播放，等於幫你截好那一段；按「看完整影片」會帶時間點開原片。
+- `provider`：`youtube`（有縮圖與內嵌）、`bilibili`（內嵌播放器，`end` 不支援）、或留空並把網址放 `video.full`（只顯示連結）。
+- `demo: true` 會顯示「示範」標籤，正式資料請拿掉。
+
+### 開發者即時檢查
+
+1. 改 `data/lineups.json` 後 commit + push。
+2. 面板「點位教學」分頁勾選 **自動更新**，每 5 秒抓一次，push 後幾秒內就看到新內容（走 raw 網址，CDN 版本會慢幾分鐘）。
+3. 右上 `↻` 可手動立即重抓。
 
 ## 使用方式
 

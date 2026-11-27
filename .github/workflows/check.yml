@@ -21,7 +21,7 @@ jobs:
 
       - name: Validate JSON resources
         run: |
-          node -e "for (const f of ['package.json','locale/en.json','locale/zh.json']) { JSON.parse(require('node:fs').readFileSync(f, 'utf8')); console.log('ok', f) }"
+          node -e "for (const f of ['package.json','locale/en.json','locale/zh.json','data/lineups.json']) { JSON.parse(require('node:fs').readFileSync(f, 'utf8')); console.log('ok', f) }"
 
       - name: Check declared files exist
         run: |

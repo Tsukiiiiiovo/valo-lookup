@@ -6,8 +6,11 @@ window.__ModuleLoader__.load({
 
     const API = 'https://valorant-api.com/v1';
     const SOURCE = 'valorant-api.com';
+    const LINEUPS_CDN = 'https://cdn.jsdelivr.net/gh/Tsukiiiiiovo/valo-lookup@main/data/lineups.json';
+    const LINEUPS_RAW = 'https://raw.githubusercontent.com/Tsukiiiiiovo/valo-lookup/main/data/lineups.json';
     const TTL = 10 * 60 * 1000;
     const TIMEOUT = 15000;
+    const POLL = 5000;
     const SLOT_KEY = { Grenade: 'C', Ability1: 'Q', Ability2: 'E', Ultimate: 'X', Passive: 'P' };
 
     const ZH = {
@@ -15,8 +18,10 @@ window.__ModuleLoader__.load({
       title: 'Valorant 道具查詢',
       searchAgents: '搜尋特務、技能或角色',
       searchMaps: '搜尋地圖、區域或報點',
+      searchLineups: '搜尋地圖、特務或點位',
       tabAgents: '特務技能',
       tabMaps: '地圖報點',
+      tabLineups: '點位教學',
       refresh: '重新整理',
       close: '關閉',
       loading: '正在從雲端讀取資料…',
@@ -29,6 +34,19 @@ window.__ModuleLoader__.load({
       count: '{0} 個報點',
       updated: '{0} · 更新於 {1}',
       hint: '按 Esc 關閉',
+      lineupsLoading: '正在讀取點位資料…',
+      lineupsError: '點位資料讀取失敗。',
+      lineupsEmpty: '目前還沒有點位資料。',
+      lineupsNoMatch: '沒有符合的點位。',
+      autoUpdate: '自動更新',
+      demo: '示範',
+      playClip: '播放片段',
+      playClipShort: '播放',
+      watchFull: '看完整影片',
+      watchClip: '另開視窗播放',
+      noVideo: '這個點位還沒有影片。在 data/lineups.json 填 video.id 就會顯示。',
+      clipRange: '片段 {0}',
+      justNow: '剛剛',
     };
 
     const EN = {
@@ -36,8 +54,10 @@ window.__ModuleLoader__.load({
       title: 'Valorant lookup',
       searchAgents: 'Search agent, ability, or role',
       searchMaps: 'Search map, site, or callout',
+      searchLineups: 'Search map, agent, or lineup',
       tabAgents: 'Agent abilities',
       tabMaps: 'Map callouts',
+      tabLineups: 'Lineups',
       refresh: 'Refresh',
       close: 'Close',
       loading: 'Reading data from the cloud…',
@@ -50,6 +70,19 @@ window.__ModuleLoader__.load({
       count: '{0} callouts',
       updated: '{0} · updated {1}',
       hint: 'Press Esc to close',
+      lineupsLoading: 'Reading lineup data…',
+      lineupsError: 'Could not load lineup data.',
+      lineupsEmpty: 'No lineups yet.',
+      lineupsNoMatch: 'No matching lineups.',
+      autoUpdate: 'Auto refresh',
+      demo: 'Demo',
+      playClip: 'Play clip',
+      playClipShort: 'Play',
+      watchFull: 'Watch full video',
+      watchClip: 'Open in new tab',
+      noVideo: 'No video for this lineup yet. Set video.id in data/lineups.json.',
+      clipRange: 'Clip {0}',
+      justNow: 'just now',
     };
 
     let lang = 'zh-TW';
@@ -70,6 +103,13 @@ window.__ModuleLoader__.load({
         .replace(/<[^>]*>/g, '')
         .replace(/\s+/g, ' ')
         .trim();
+    }
+
+    function clock(seconds) {
+      const total = Math.max(0, Math.floor(Number(seconds) || 0));
+      const minutes = Math.floor(total / 60);
+      const rest = total % 60;
+      return minutes + ':' + (rest < 10 ? '0' : '') + rest;
     }
 
     function normalizeAgents(body) {
@@ -116,8 +156,47 @@ window.__ModuleLoader__.load({
         .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
     }
 
+    function normalizeLineups(body) {
+      const list = body && Array.isArray(body.lineups) ? body.lineups : [];
+      const seen = new Set();
+      return list
+        .filter((entry) => entry && (entry.title || entry.id))
+        .map((entry, index) => {
+          const id = String(entry.id || 'lineup-' + index);
+          const steps = Array.isArray(entry.steps)
+            ? entry.steps.map(clean).filter(Boolean)
+            : String(entry.steps || '')
+                .split(/\r?\n/)
+                .map(clean)
+                .filter(Boolean);
+          const video = entry.video && typeof entry.video === 'object' ? entry.video : {};
+          return {
+            id,
+            title: clean(entry.title) || id,
+            map: clean(entry.map),
+            site: clean(entry.site),
+            agent: clean(entry.agent),
+            ability: clean(entry.ability),
+            steps,
+            demo: !!entry.demo,
+            video: {
+              provider: String(video.provider || (video.id ? 'youtube' : '')).toLowerCase(),
+              id: String(video.id || '').trim(),
+              start: Number(video.start) || 0,
+              end: Number(video.end) || 0,
+              full: String(video.full || '').trim(),
+            },
+          };
+        })
+        .filter((entry) => {
+          if (seen.has(entry.id)) return false;
+          seen.add(entry.id);
+          return true;
+        });
+    }
+
     async function fetchJson(url, signal) {
-      const response = await fetch(url, { headers: { accept: 'application/json' }, signal });
+      const response = await fetch(url, { headers: { accept: 'application/json' }, signal, cache: 'no-store' });
       if (!response.ok) throw new Error('HTTP ' + response.status);
       return response.json();
     }
@@ -146,6 +225,21 @@ window.__ModuleLoader__.load({
       return cache;
     }
 
+    async function fetchLineups(signal) {
+      const stamp = '?t=' + Date.now();
+      const urls = [LINEUPS_CDN + stamp, LINEUPS_RAW + stamp];
+      let lastError = null;
+      for (const url of urls) {
+        try {
+          const body = await fetchJson(url, signal);
+          return { entries: normalizeLineups(body), updatedAt: body && body.updatedAt ? String(body.updatedAt) : '' };
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      throw lastError || new Error('lineups unavailable');
+    }
+
     function resolveLanguage(ctx) {
       try {
         const locale = ctx.get('locale');
@@ -168,7 +262,7 @@ window.__ModuleLoader__.load({
 .dsv-pill:hover { border-color: var(--dsw-alias-border-l2); }
 .dsv-pill:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 .dsv-pill-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dsw-alias-brand-primary); }
-.dsv-panel { position: fixed; right: 18px; bottom: 64px; width: 404px; max-width: calc(100vw - 36px); height: min(560px, calc(100vh - 110px)); display: flex; flex-direction: column; pointer-events: auto; border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px; background: var(--dsw-alias-bg-overlay); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; box-shadow: 0 16px 48px rgba(0,0,0,0.3); overflow: hidden; }
+.dsv-panel { position: fixed; right: 18px; bottom: 64px; width: 404px; max-width: calc(100vw - 36px); height: min(600px, calc(100vh - 110px)); display: flex; flex-direction: column; pointer-events: auto; border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px; background: var(--dsw-alias-bg-overlay); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; box-shadow: 0 16px 48px rgba(0,0,0,0.3); overflow: hidden; }
 .dsv-head { display: flex; align-items: center; gap: 6px; padding: 12px 10px 8px 14px; }
 .dsv-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; }
 .dsv-icon-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 12px; line-height: 1; cursor: pointer; }
@@ -180,9 +274,12 @@ window.__ModuleLoader__.load({
 .dsv-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; }
 .dsv-search input::placeholder { color: var(--dsw-alias-label-secondary); }
 .dsv-tabs { display: flex; gap: 6px; padding: 0 12px 8px; }
-.dsv-tab { flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 12px; cursor: pointer; }
+.dsv-tab { flex: 1; padding: 6px 6px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .dsv-tab[aria-pressed="true"] { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
 .dsv-tab:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.dsv-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.dsv-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.dsv-toggle input { accent-color: var(--dsw-alias-brand-primary); }
 .dsv-body { flex: 1; overflow-y: auto; padding: 2px 8px 10px; }
 .dsv-status { padding: 28px 16px; text-align: center; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; }
 .dsv-banner { display: flex; align-items: center; gap: 8px; margin: 2px 4px 8px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.5; }
@@ -211,14 +308,139 @@ window.__ModuleLoader__.load({
 .dsv-site-name { color: var(--dsw-alias-label-secondary); font-size: 11px; letter-spacing: .04em; }
 .dsv-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
 .dsv-chip { padding: 3px 8px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-size: 12px; }
+.dsv-card { border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px; overflow: hidden; }
+.dsv-card + .dsv-card { margin-top: 6px; }
+.dsv-card-head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 0; background: transparent; color: inherit; font-family: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.dsv-card-head:hover { background: var(--dsw-alias-bg-layer-2); }
+.dsv-card-head:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+.dsv-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.dsv-tag { flex: none; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.4; }
+.dsv-tag-demo { border-color: var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-state-warn-primary); }
+.dsv-card-body { padding: 0 10px 10px; }
+.dsv-card-meta { color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.dsv-steps { margin: 6px 0 8px; padding-left: 18px; color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 1.6; }
+.dsv-steps li + li { margin-top: 3px; }
+.dsv-video { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); }
+.dsv-video-frame { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
+.dsv-video-play { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; position: relative; }
+.dsv-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.dsv-play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 6px; background: rgba(0,0,0,0.35); color: #fff; font-family: inherit; font-size: 12px; font-weight: 500; }
+.dsv-video-empty { padding: 10px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; }
+.dsv-video-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-top: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.dsv-link { color: var(--dsw-alias-brand-primary); text-decoration: none; font-size: 11px; }
+.dsv-link:hover { text-decoration: underline; }
 .dsv-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font-size: 11px; }
 `;
+
+    function VideoBlock(props) {
+      const video = props.video || {};
+      const id = video.id || '';
+      const provider = video.provider || (id ? 'youtube' : '');
+      const start = Number(video.start) || 0;
+      const end = Number(video.end) || 0;
+      const [playing, setPlaying] = React.useState(false);
+
+      if (!id) {
+        return h(
+          'div',
+          { className: 'dsv-video dsv-video-empty' },
+          h('div', null, t('noVideo')),
+          video.full
+            ? h('a', { className: 'dsv-link', href: video.full, target: '_blank', rel: 'noreferrer' }, t('watchFull'))
+            : null,
+        );
+      }
+
+      const range = start || end ? clock(start) + (end ? '–' + clock(end) : '') : '';
+
+      if (provider === 'youtube' && !playing) {
+        return h(
+          'button',
+          {
+            type: 'button',
+            className: 'dsv-video dsv-video-play',
+            onClick: function () { setPlaying(true); },
+            'aria-label': t('playClip'),
+          },
+          h('img', {
+            className: 'dsv-thumb',
+            src: 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg',
+            alt: '',
+            loading: 'lazy',
+          }),
+          h('span', { className: 'dsv-play' }, '▶ ' + (range ? t('clipRange', range) : t('playClip'))),
+        );
+      }
+
+      if (provider === 'youtube') {
+        const params = new URLSearchParams({ rel: '0', modestbranding: '1', playsinline: '1' });
+        if (start > 0) params.set('start', String(start));
+        if (end > 0) params.set('end', String(end));
+        const watch = 'https://www.youtube.com/watch?v=' + encodeURIComponent(id) + (start ? '&t=' + start + 's' : '');
+        return h(
+          'div',
+          { className: 'dsv-video' },
+          h('iframe', {
+            className: 'dsv-video-frame',
+            src: 'https://www.youtube.com/embed/' + encodeURIComponent(id) + '?' + params.toString(),
+            title: props.title || '',
+            allow: 'accelerometer; encrypted-media; picture-in-picture',
+            allowFullScreen: true,
+            referrerPolicy: 'strict-origin-when-cross-origin',
+          }),
+          h(
+            'div',
+            { className: 'dsv-video-foot' },
+            h('span', null, range ? t('clipRange', range) : ''),
+            h('a', { className: 'dsv-link', href: watch, target: '_blank', rel: 'noreferrer' }, t('watchFull')),
+          ),
+        );
+      }
+
+      if (provider === 'bilibili') {
+        const src = 'https://player.bilibili.com/player.html?bvid=' + encodeURIComponent(id) + '&autoplay=0&danmaku=0' + (start ? '&t=' + start : '');
+        if (!playing) {
+          return h(
+            'button',
+            {
+              type: 'button',
+              className: 'dsv-video dsv-video-play',
+              onClick: function () { setPlaying(true); },
+              style: { padding: '18px 10px', background: 'var(--dsw-alias-bg-layer-1)' },
+            },
+            h('span', { className: 'dsv-play', style: { position: 'static', background: 'transparent', color: 'var(--dsw-alias-label-primary)' } }, '▶ ' + t('playClip')),
+          );
+        }
+        return h(
+          'div',
+          { className: 'dsv-video' },
+          h('iframe', {
+            className: 'dsv-video-frame',
+            src,
+            title: props.title || '',
+            allowFullScreen: true,
+            referrerPolicy: 'no-referrer',
+          }),
+          video.full
+            ? h('div', { className: 'dsv-video-foot' }, h('span', null, ''), h('a', { className: 'dsv-link', href: video.full, target: '_blank', rel: 'noreferrer' }, t('watchFull')))
+            : null,
+        );
+      }
+
+      const link = video.full || (id.indexOf('http') === 0 ? id : '');
+      return h(
+        'div',
+        { className: 'dsv-video dsv-video-empty' },
+        h('div', null, link ? h('a', { className: 'dsv-link', href: link, target: '_blank', rel: 'noreferrer' }, t('watchClip')) : t('noVideo')),
+      );
+    }
 
     function Launcher() {
       const [open, setOpen] = React.useState(false);
       const [tab, setTab] = React.useState('agents');
       const [query, setQuery] = React.useState('');
       const [expanded, setExpanded] = React.useState('');
+      const [auto, setAuto] = React.useState(false);
       const [state, setState] = React.useState({
         status: 'idle',
         agents: [],
@@ -228,11 +450,14 @@ window.__ModuleLoader__.load({
         detail: '',
         partial: false,
       });
+      const [lineups, setLineups] = React.useState({ status: 'idle', entries: [], at: 0, error: '', updatedAt: '' });
       const panelRef = React.useRef(null);
       const pillRef = React.useRef(null);
       const inputRef = React.useRef(null);
       const requestRef = React.useRef(0);
       const abortRef = React.useRef(null);
+      const lineupsAbortRef = React.useRef(null);
+      const lineupsReqRef = React.useRef(0);
       const fetchedAtRef = React.useRef(0);
       const wasOpenRef = React.useRef(false);
       const autoLoadedRef = React.useRef(false);
@@ -289,9 +514,49 @@ window.__ModuleLoader__.load({
         );
       }, []);
 
+      const runLineups = React.useCallback(function () {
+        const token = lineupsReqRef.current + 1;
+        lineupsReqRef.current = token;
+        if (lineupsAbortRef.current) lineupsAbortRef.current.abort();
+        const controller = new AbortController();
+        lineupsAbortRef.current = controller;
+        const timer = setTimeout(function () { controller.abort(); }, TIMEOUT);
+        setLineups(function (previous) {
+          return { status: 'loading', entries: previous.entries, at: previous.at, error: '', updatedAt: previous.updatedAt };
+        });
+        fetchLineups(controller.signal).then(
+          function (result) {
+            clearTimeout(timer);
+            if (lineupsReqRef.current !== token) return;
+            setLineups({
+              status: 'ready',
+              entries: result.entries,
+              at: Date.now(),
+              error: '',
+              updatedAt: result.updatedAt,
+            });
+          },
+          function (error) {
+            clearTimeout(timer);
+            if (lineupsReqRef.current !== token) return;
+            const aborted = error && error.name === 'AbortError';
+            setLineups(function (previous) {
+              return {
+                status: 'error',
+                entries: previous.entries,
+                at: previous.at,
+                error: aborted ? t('timeout') : t('lineupsError'),
+                updatedAt: previous.updatedAt,
+              };
+            });
+          },
+        );
+      }, []);
+
       React.useEffect(function () {
         return function () {
           if (abortRef.current) abortRef.current.abort();
+          if (lineupsAbortRef.current) lineupsAbortRef.current.abort();
         };
       }, []);
 
@@ -307,6 +572,23 @@ window.__ModuleLoader__.load({
           if (state.status === 'idle' || (state.status !== 'loading' && stale)) run(false);
         },
         [open, state.status, run],
+      );
+
+      React.useEffect(
+        function () {
+          if (!open || tab !== 'lineups') return;
+          if (lineups.status === 'idle') runLineups();
+        },
+        [open, tab, lineups.status, runLineups],
+      );
+
+      React.useEffect(
+        function () {
+          if (!open || tab !== 'lineups' || !auto) return undefined;
+          const timer = window.setInterval(function () { runLineups(); }, POLL);
+          return function () { window.clearInterval(timer); };
+        },
+        [open, tab, auto, runLineups],
       );
 
       React.useEffect(
@@ -401,21 +683,107 @@ window.__ModuleLoader__.load({
         [tab, normalizedQuery, state.maps],
       );
 
+      const lineupRows = React.useMemo(
+        function () {
+          if (tab !== 'lineups') return [];
+          return lineups.entries.filter(function (entry) {
+            if (!normalizedQuery) return true;
+            const haystack = [entry.title, entry.map, entry.site, entry.agent, entry.ability]
+              .concat(entry.steps)
+              .join(' ')
+              .toLowerCase();
+            return haystack.includes(normalizedQuery);
+          });
+        },
+        [tab, normalizedQuery, lineups.entries],
+      );
+
       const toggle = function (id) {
         setExpanded(function (current) {
           return current === id ? '' : id;
         });
       };
 
-      const rows = tab === 'agents' ? agentRows : mapRows;
+      const rows = tab === 'agents' ? agentRows : tab === 'maps' ? mapRows : lineupRows;
       const hasData = state.agents.length > 0 || state.maps.length > 0;
       const busy = state.status === 'loading';
       const body = [];
 
-      if (busy && !hasData) {
-        body.push(
-          h('div', { key: 'loading', className: 'dsv-status', role: 'status' }, t('loading')),
-        );
+      if (tab === 'lineups') {
+        if (lineups.status === 'loading' && !lineups.entries.length) {
+          body.push(h('div', { key: 'l-loading', className: 'dsv-status', role: 'status' }, t('lineupsLoading')));
+        } else if (lineups.status === 'error' && !lineups.entries.length) {
+          body.push(
+            h(
+              'div',
+              { key: 'l-error', className: 'dsv-status', role: 'alert' },
+              h('div', null, lineups.error || t('lineupsError')),
+              h(
+                'button',
+                { type: 'button', className: 'dsv-retry', style: { marginTop: 10 }, onClick: function () { runLineups(); } },
+                t('retry'),
+              ),
+            ),
+          );
+        } else if (!lineups.entries.length) {
+          body.push(h('div', { key: 'l-empty', className: 'dsv-status' }, t('lineupsEmpty')));
+        } else {
+          if (lineups.status === 'error') {
+            body.push(
+              h(
+                'div',
+                { key: 'l-banner', className: 'dsv-banner dsv-banner-error', role: 'alert' },
+                h('span', { className: 'dsv-banner-text' }, lineups.error || t('lineupsError')),
+                h('button', { type: 'button', className: 'dsv-retry', onClick: function () { runLineups(); } }, t('retry')),
+              ),
+            );
+          }
+          if (!lineupRows.length) {
+            body.push(h('div', { key: 'l-nomatch', className: 'dsv-status' }, t('lineupsNoMatch')));
+          }
+          for (const entry of lineupRows) {
+            const isOpen = expanded === entry.id;
+            body.push(
+              h(
+                'div',
+                { key: entry.id, className: 'dsv-card' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsv-card-head',
+                    'aria-expanded': isOpen,
+                    onClick: function () { toggle(entry.id); },
+                  },
+                  h('span', { className: 'dsv-card-title' }, entry.title),
+                  entry.demo ? h('span', { className: 'dsv-tag dsv-tag-demo' }, t('demo')) : null,
+                  entry.map ? h('span', { className: 'dsv-tag' }, entry.map + (entry.site ? ' · ' + entry.site : '')) : null,
+                ),
+                isOpen
+                  ? h(
+                      'div',
+                      { className: 'dsv-card-body' },
+                      h(
+                        'div',
+                        { className: 'dsv-card-meta' },
+                        [entry.agent, entry.ability].filter(Boolean).join(' · '),
+                      ),
+                      entry.steps.length
+                        ? h(
+                            'ol',
+                            { className: 'dsv-steps' },
+                            entry.steps.map(function (step, index) { return h('li', { key: index }, step); }),
+                          )
+                        : null,
+                      h(VideoBlock, { video: entry.video, title: entry.title }),
+                    )
+                  : null,
+              ),
+            );
+          }
+        }
+      } else if (busy && !hasData) {
+        body.push(h('div', { key: 'loading', className: 'dsv-status', role: 'status' }, t('loading')));
       } else if (state.status === 'error' && !hasData) {
         body.push(
           h(
@@ -424,12 +792,7 @@ window.__ModuleLoader__.load({
             h('div', null, state.error),
             h(
               'button',
-              {
-                type: 'button',
-                className: 'dsv-retry',
-                style: { marginTop: 10 },
-                onClick: function () { run(true); },
-              },
+              { type: 'button', className: 'dsv-retry', style: { marginTop: 10 }, onClick: function () { run(true); } },
               t('retry'),
             ),
           ),
@@ -441,28 +804,16 @@ window.__ModuleLoader__.load({
               'div',
               { key: 'banner-error', className: 'dsv-banner dsv-banner-error', role: 'alert' },
               h('span', { className: 'dsv-banner-text', title: state.detail }, state.error),
-              h(
-                'button',
-                { type: 'button', className: 'dsv-retry', onClick: function () { run(true); } },
-                t('retry'),
-              ),
+              h('button', { type: 'button', className: 'dsv-retry', onClick: function () { run(true); } }, t('retry')),
             ),
           );
         } else if (busy) {
           body.push(
-            h(
-              'div',
-              { key: 'banner-busy', className: 'dsv-banner', role: 'status' },
-              h('span', { className: 'dsv-banner-text' }, t('refreshing')),
-            ),
+            h('div', { key: 'banner-busy', className: 'dsv-banner', role: 'status' }, h('span', { className: 'dsv-banner-text' }, t('refreshing'))),
           );
         } else if (state.partial) {
           body.push(
-            h(
-              'div',
-              { key: 'banner-partial', className: 'dsv-banner', role: 'status' },
-              h('span', { className: 'dsv-banner-text' }, t('partial')),
-            ),
+            h('div', { key: 'banner-partial', className: 'dsv-banner', role: 'status' }, h('span', { className: 'dsv-banner-text' }, t('partial'))),
           );
         }
 
@@ -490,10 +841,7 @@ window.__ModuleLoader__.load({
                   h(
                     'span',
                     { className: 'dsv-keys' },
-                    agent.abilities
-                      .map(function (ability) { return ability.key; })
-                      .filter(Boolean)
-                      .join(' · '),
+                    agent.abilities.map(function (ability) { return ability.key; }).filter(Boolean).join(' · '),
                   ),
                 ),
                 isOpen
@@ -563,9 +911,11 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const updated = state.at
-        ? t('updated', SOURCE, new Date(state.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
-        : SOURCE;
+      const stamp = state.at ? new Date(state.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      const lineupStamp = lineups.at ? new Date(lineups.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+      const updated = tab === 'lineups'
+        ? (lineupStamp ? t('updated', 'GitHub', lineupStamp) : 'GitHub')
+        : (stamp ? t('updated', SOURCE, stamp) : SOURCE);
 
       return h(
         React.Fragment,
@@ -574,13 +924,7 @@ window.__ModuleLoader__.load({
         open
           ? h(
               'section',
-              {
-                key: 'panel',
-                ref: panelRef,
-                className: 'dsv-panel',
-                'aria-label': t('title'),
-                role: 'dialog',
-              },
+              { key: 'panel', ref: panelRef, className: 'dsv-panel', 'aria-label': t('title'), role: 'dialog' },
               h(
                 'header',
                 { className: 'dsv-head' },
@@ -592,8 +936,8 @@ window.__ModuleLoader__.load({
                     className: 'dsv-icon-btn',
                     title: t('refresh'),
                     'aria-label': t('refresh'),
-                    disabled: busy,
-                    onClick: function () { run(true); },
+                    disabled: tab === 'lineups' ? lineups.status === 'loading' : busy,
+                    onClick: function () { if (tab === 'lineups') runLineups(); else run(true); },
                   },
                   '↻',
                 ),
@@ -616,8 +960,10 @@ window.__ModuleLoader__.load({
                   ref: inputRef,
                   type: 'search',
                   value: query,
-                  placeholder: tab === 'agents' ? t('searchAgents') : t('searchMaps'),
-                  'aria-label': tab === 'agents' ? t('searchAgents') : t('searchMaps'),
+                  placeholder:
+                    tab === 'agents' ? t('searchAgents') : tab === 'maps' ? t('searchMaps') : t('searchLineups'),
+                  'aria-label':
+                    tab === 'agents' ? t('searchAgents') : tab === 'maps' ? t('searchMaps') : t('searchLineups'),
                   onChange: function (event) { setQuery(event.target.value); },
                 }),
               ),
@@ -626,32 +972,39 @@ window.__ModuleLoader__.load({
                 { className: 'dsv-tabs' },
                 h(
                   'button',
-                  {
-                    type: 'button',
-                    className: 'dsv-tab',
-                    'aria-pressed': tab === 'agents',
-                    onClick: function () { setTab('agents'); setExpanded(''); },
-                  },
+                  { type: 'button', className: 'dsv-tab', 'aria-pressed': tab === 'agents', onClick: function () { setTab('agents'); setExpanded(''); } },
                   t('tabAgents'),
                 ),
                 h(
                   'button',
-                  {
-                    type: 'button',
-                    className: 'dsv-tab',
-                    'aria-pressed': tab === 'maps',
-                    onClick: function () { setTab('maps'); setExpanded(''); },
-                  },
+                  { type: 'button', className: 'dsv-tab', 'aria-pressed': tab === 'maps', onClick: function () { setTab('maps'); setExpanded(''); } },
                   t('tabMaps'),
                 ),
+                h(
+                  'button',
+                  { type: 'button', className: 'dsv-tab', 'aria-pressed': tab === 'lineups', onClick: function () { setTab('lineups'); setExpanded(''); } },
+                  t('tabLineups'),
+                ),
               ),
+              tab === 'lineups'
+                ? h(
+                    'div',
+                    { className: 'dsv-tools' },
+                    h(
+                      'label',
+                      { className: 'dsv-toggle' },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: auto,
+                        onChange: function (event) { setAuto(event.target.checked); },
+                      }),
+                      t('autoUpdate'),
+                    ),
+                    h('span', null, lineupStamp ? lineupStamp : ''),
+                  )
+                : null,
               h('div', { className: 'dsv-body' }, body),
-              h(
-                'footer',
-                { className: 'dsv-foot' },
-                h('span', null, updated),
-                h('span', null, t('hint')),
-              ),
+              h('footer', { className: 'dsv-foot' }, h('span', null, updated), h('span', null, t('hint'))),
             )
           : null,
         h(

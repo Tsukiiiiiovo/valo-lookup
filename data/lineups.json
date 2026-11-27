@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "updatedAt": "2026-11-27T10:40:00+08:00",
+  "lineups": [
+    {
+      "id": "demo-ascent-a-omen-smoke",
+      "map": "義境空島",
+      "site": "A",
+      "agent": "歐門",
+      "ability": "幽暗籠罩",
+      "title": "示範：A 大廳丟 A 點煙",
+      "steps": [
+        "站在 A 大廳木箱左後角，背貼牆",
+        "準星對準右上方牆縫的上緣",
+        "往前走一步後跑投",
+        "煙會落在 A 點預設包點上方"
+      ],
+      "video": {
+        "provider": "youtube",
+        "id": "",
+        "start": 0,
+        "end": 0,
+        "full": ""
+      },
+      "demo": true
+    }
+  ]
+}
