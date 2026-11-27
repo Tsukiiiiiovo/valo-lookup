@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Valorant lookup",
+    "description": "Adds a \"Valorant lookup\" button at the bottom-right of the Harness page. Open it to search agent abilities and map callouts. Data is read at runtime from the public valorant-api.com service, so nothing is stored on this machine; an internet connection is required, and the panel shows a retry action when the request fails."
+  }
+}

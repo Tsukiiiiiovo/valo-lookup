@@ -1,0 +1,686 @@
+window.__ModuleLoader__.load({
+  id: '@local/valorant-lookup',
+  factory(require) {
+    const React = require('react');
+    const h = React.createElement;
+
+    const API = 'https://valorant-api.com/v1';
+    const SOURCE = 'valorant-api.com';
+    const TTL = 10 * 60 * 1000;
+    const TIMEOUT = 15000;
+    const SLOT_KEY = { Grenade: 'C', Ability1: 'Q', Ability2: 'E', Ultimate: 'X', Passive: 'P' };
+
+    const ZH = {
+      open: 'Valorant 道具',
+      title: 'Valorant 道具查詢',
+      searchAgents: '搜尋特務、技能或角色',
+      searchMaps: '搜尋地圖、區域或報點',
+      tabAgents: '特務技能',
+      tabMaps: '地圖報點',
+      refresh: '重新整理',
+      close: '關閉',
+      loading: '正在從雲端讀取資料…',
+      refreshing: '更新中…',
+      error: '讀取失敗，請確認網路後重試。',
+      timeout: '連線逾時，請再試一次。',
+      partial: '部分資料讀取失敗，已顯示上一次的內容。',
+      retry: '重試',
+      empty: '沒有符合的結果。',
+      count: '{0} 個報點',
+      updated: '{0} · 更新於 {1}',
+      hint: '按 Esc 關閉',
+    };
+
+    const EN = {
+      open: 'Valorant lookup',
+      title: 'Valorant lookup',
+      searchAgents: 'Search agent, ability, or role',
+      searchMaps: 'Search map, site, or callout',
+      tabAgents: 'Agent abilities',
+      tabMaps: 'Map callouts',
+      refresh: 'Refresh',
+      close: 'Close',
+      loading: 'Reading data from the cloud…',
+      refreshing: 'Refreshing…',
+      error: 'Could not load data. Check the connection and retry.',
+      timeout: 'The request timed out. Try again.',
+      partial: 'Some data failed to load; showing the previous content.',
+      retry: 'Retry',
+      empty: 'No matching results.',
+      count: '{0} callouts',
+      updated: '{0} · updated {1}',
+      hint: 'Press Esc to close',
+    };
+
+    let lang = 'zh-TW';
+    let ui = ZH;
+    let cache = null;
+
+    function t(key) {
+      const args = Array.prototype.slice.call(arguments, 1);
+      const text = (ui && ui[key]) || ZH[key] || key;
+      return text.replace(/\{(\d+)\}/g, function (match, index) {
+        const value = args[Number(index)];
+        return value === undefined ? match : String(value);
+      });
+    }
+
+    function clean(value) {
+      return String(value == null ? '' : value)
+        .replace(/<[^>]*>/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function normalizeAgents(body) {
+      const list = body && Array.isArray(body.data) ? body.data : [];
+      return list
+        .filter((agent) => agent && agent.isPlayableCharacter !== false)
+        .map((agent) => ({
+          id: agent.uuid,
+          name: agent.displayName || '',
+          role: (agent.role && agent.role.displayName) || '',
+          abilities: (Array.isArray(agent.abilities) ? agent.abilities : [])
+            .filter((ability) => ability && ability.displayName)
+            .map((ability) => ({
+              key: SLOT_KEY[ability.slot] || '',
+              name: ability.displayName,
+              desc: clean(ability.description),
+            })),
+        }))
+        .filter((agent) => agent.name)
+        .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+    }
+
+    function normalizeMaps(body) {
+      const list = body && Array.isArray(body.data) ? body.data : [];
+      return list
+        .filter((map) => map && Array.isArray(map.callouts) && map.callouts.length > 0)
+        .map((map) => {
+          const groups = new Map();
+          for (const callout of map.callouts) {
+            const site = callout.superRegionName || map.displayName;
+            if (!groups.has(site)) groups.set(site, []);
+            const names = groups.get(site);
+            if (callout.regionName && !names.includes(callout.regionName)) names.push(callout.regionName);
+          }
+          return {
+            id: map.uuid,
+            name: map.displayName || '',
+            sites: [...groups.entries()]
+              .filter((entry) => entry[1].length > 0)
+              .map(([site, callouts]) => ({ site, callouts })),
+          };
+        })
+        .filter((map) => map.name && map.sites.length > 0)
+        .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+    }
+
+    async function fetchJson(url, signal) {
+      const response = await fetch(url, { headers: { accept: 'application/json' }, signal });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.json();
+    }
+
+    async function loadAll(force, signal) {
+      if (!force && cache && cache.key === lang && Date.now() - cache.at < TTL) return cache;
+      const query = '?language=' + encodeURIComponent(lang);
+      const results = await Promise.allSettled([
+        fetchJson(API + '/agents' + query + '&isPlayableCharacter=true', signal),
+        fetchJson(API + '/maps' + query, signal),
+      ]);
+      if (signal && signal.aborted) throw new Error('aborted');
+      const agents = results[0].status === 'fulfilled' ? normalizeAgents(results[0].value) : null;
+      const maps = results[1].status === 'fulfilled' ? normalizeMaps(results[1].value) : null;
+      if (!agents && !maps) {
+        throw results[0].reason || results[1].reason || new Error('no data');
+      }
+      const previous = cache && cache.key === lang ? cache : null;
+      cache = {
+        key: lang,
+        at: Date.now(),
+        agents: agents || (previous ? previous.agents : []),
+        maps: maps || (previous ? previous.maps : []),
+        partial: !agents || !maps,
+      };
+      return cache;
+    }
+
+    function resolveLanguage(ctx) {
+      try {
+        const locale = ctx.get('locale');
+        if (!locale || typeof locale.getSnapshot !== 'function') return 'zh-TW';
+        const snapshot = locale.getSnapshot();
+        const raw =
+          (snapshot && snapshot.locale) ||
+          (snapshot && snapshot.id) ||
+          (snapshot && snapshot.language) ||
+          '';
+        const id = typeof raw === 'string' ? raw : (raw && (raw.id || raw.locale || raw.language)) || '';
+        return /^en/i.test(String(id)) ? 'en-US' : 'zh-TW';
+      } catch {
+        return 'zh-TW';
+      }
+    }
+
+    const CSS = `
+.dsv-pill { position: fixed; right: 18px; bottom: 18px; pointer-events: auto; display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px 7px 10px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-overlay); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 12px; line-height: 1; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,0.18); transition: border-color .15s ease; }
+.dsv-pill:hover { border-color: var(--dsw-alias-border-l2); }
+.dsv-pill:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.dsv-pill-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dsw-alias-brand-primary); }
+.dsv-panel { position: fixed; right: 18px; bottom: 64px; width: 404px; max-width: calc(100vw - 36px); height: min(560px, calc(100vh - 110px)); display: flex; flex-direction: column; pointer-events: auto; border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px; background: var(--dsw-alias-bg-overlay); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; box-shadow: 0 16px 48px rgba(0,0,0,0.3); overflow: hidden; }
+.dsv-head { display: flex; align-items: center; gap: 6px; padding: 12px 10px 8px 14px; }
+.dsv-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; }
+.dsv-icon-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 12px; line-height: 1; cursor: pointer; }
+.dsv-icon-btn:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+.dsv-icon-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.dsv-icon-btn[disabled] { opacity: .45; cursor: default; }
+.dsv-search { margin: 0 12px 8px; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 9px; background: var(--dsw-alias-bg-layer-1); }
+.dsv-search:focus-within { border-color: var(--dsw-alias-brand-primary); }
+.dsv-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 13px; }
+.dsv-search input::placeholder { color: var(--dsw-alias-label-secondary); }
+.dsv-tabs { display: flex; gap: 6px; padding: 0 12px 8px; }
+.dsv-tab { flex: 1; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 12px; cursor: pointer; }
+.dsv-tab[aria-pressed="true"] { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+.dsv-tab:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.dsv-body { flex: 1; overflow-y: auto; padding: 2px 8px 10px; }
+.dsv-status { padding: 28px 16px; text-align: center; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; }
+.dsv-banner { display: flex; align-items: center; gap: 8px; margin: 2px 4px 8px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.5; }
+.dsv-banner-error { border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary); }
+.dsv-banner-text { flex: 1; min-width: 0; }
+.dsv-retry { flex: none; padding: 4px 10px; border-radius: 7px; border: 1px solid var(--dsw-alias-border-l2); background: transparent; color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 12px; cursor: pointer; }
+.dsv-retry:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.dsv-row { border-radius: 10px; }
+.dsv-row + .dsv-row { margin-top: 2px; }
+.dsv-row-head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 0; border-radius: 10px; background: transparent; color: inherit; font-family: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.dsv-row-head:hover { background: var(--dsw-alias-bg-layer-2); }
+.dsv-row-head:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+.dsv-row-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.dsv-badge { flex: none; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.4; }
+.dsv-keys { flex: 1; min-width: 0; text-align: right; color: var(--dsw-alias-label-secondary); font-size: 11px; letter-spacing: .06em; }
+.dsv-abilities { padding: 0 10px 8px; }
+.dsv-ability { display: flex; gap: 9px; padding: 7px 8px; border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }
+.dsv-ability + .dsv-ability { margin-top: 6px; }
+.dsv-key { flex: none; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); font-size: 10px; font-weight: 600; }
+.dsv-ability-main { min-width: 0; }
+.dsv-ability-name { font-weight: 500; }
+.dsv-ability-desc { margin-top: 2px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.55; }
+.dsv-sites { padding: 0 10px 10px; }
+.dsv-site { padding: 8px 10px; border-radius: 8px; background: var(--dsw-alias-bg-layer-1); }
+.dsv-site + .dsv-site { margin-top: 6px; }
+.dsv-site-name { color: var(--dsw-alias-label-secondary); font-size: 11px; letter-spacing: .04em; }
+.dsv-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.dsv-chip { padding: 3px 8px; border-radius: 6px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-size: 12px; }
+.dsv-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font-size: 11px; }
+`;
+
+    function Launcher() {
+      const [open, setOpen] = React.useState(false);
+      const [tab, setTab] = React.useState('agents');
+      const [query, setQuery] = React.useState('');
+      const [expanded, setExpanded] = React.useState('');
+      const [state, setState] = React.useState({
+        status: 'idle',
+        agents: [],
+        maps: [],
+        at: 0,
+        error: '',
+        detail: '',
+        partial: false,
+      });
+      const panelRef = React.useRef(null);
+      const pillRef = React.useRef(null);
+      const inputRef = React.useRef(null);
+      const requestRef = React.useRef(0);
+      const abortRef = React.useRef(null);
+      const fetchedAtRef = React.useRef(0);
+      const wasOpenRef = React.useRef(false);
+      const autoLoadedRef = React.useRef(false);
+
+      const run = React.useCallback(function (force) {
+        const token = requestRef.current + 1;
+        requestRef.current = token;
+        if (abortRef.current) abortRef.current.abort();
+        const controller = new AbortController();
+        abortRef.current = controller;
+        const timer = setTimeout(function () { controller.abort(); }, TIMEOUT);
+        setState(function (previous) {
+          return {
+            status: 'loading',
+            agents: previous.agents,
+            maps: previous.maps,
+            at: previous.at,
+            error: '',
+            detail: '',
+            partial: previous.partial,
+          };
+        });
+        loadAll(force, controller.signal).then(
+          function (value) {
+            clearTimeout(timer);
+            if (requestRef.current !== token) return;
+            fetchedAtRef.current = value.at;
+            setState({
+              status: 'ready',
+              agents: value.agents,
+              maps: value.maps,
+              at: value.at,
+              error: '',
+              detail: '',
+              partial: !!value.partial,
+            });
+          },
+          function (error) {
+            clearTimeout(timer);
+            if (requestRef.current !== token) return;
+            const aborted = error && error.name === 'AbortError';
+            setState(function (previous) {
+              return {
+                status: 'error',
+                agents: previous.agents,
+                maps: previous.maps,
+                at: previous.at,
+                error: aborted ? t('timeout') : t('error'),
+                detail: String((error && error.message) || error || ''),
+                partial: previous.partial,
+              };
+            });
+          },
+        );
+      }, []);
+
+      React.useEffect(function () {
+        return function () {
+          if (abortRef.current) abortRef.current.abort();
+        };
+      }, []);
+
+      React.useEffect(
+        function () {
+          if (!open) {
+            autoLoadedRef.current = false;
+            return;
+          }
+          if (autoLoadedRef.current) return;
+          autoLoadedRef.current = true;
+          const stale = Date.now() - fetchedAtRef.current > TTL;
+          if (state.status === 'idle' || (state.status !== 'loading' && stale)) run(false);
+        },
+        [open, state.status, run],
+      );
+
+      React.useEffect(
+        function () {
+          if (open && !wasOpenRef.current) {
+            wasOpenRef.current = true;
+            const input = inputRef.current;
+            if (input && typeof input.focus === 'function') input.focus();
+          } else if (!open && wasOpenRef.current) {
+            wasOpenRef.current = false;
+            const pill = pillRef.current;
+            if (pill && typeof pill.focus === 'function') pill.focus();
+          }
+        },
+        [open],
+      );
+
+      React.useEffect(
+        function () {
+          if (!open) return undefined;
+          const onKey = function (event) {
+            if (event.key !== 'Escape') return;
+            const panel = panelRef.current;
+            if (!panel) return;
+            const active = document.activeElement;
+            if (active && active !== document.body && !panel.contains(active)) return;
+            if (active === inputRef.current && active.value) {
+              setQuery('');
+              return;
+            }
+            setOpen(false);
+          };
+          window.addEventListener('keydown', onKey);
+          return function () {
+            window.removeEventListener('keydown', onKey);
+          };
+        },
+        [open],
+      );
+
+      React.useEffect(
+        function () {
+          if (!open) return undefined;
+          const onPointer = function (event) {
+            const target = event.target;
+            if (panelRef.current && panelRef.current.contains(target)) return;
+            if (pillRef.current && pillRef.current.contains(target)) return;
+            setOpen(false);
+          };
+          document.addEventListener('pointerdown', onPointer, true);
+          return function () {
+            document.removeEventListener('pointerdown', onPointer, true);
+          };
+        },
+        [open],
+      );
+
+      const normalizedQuery = query.trim().toLowerCase();
+
+      const agentRows = React.useMemo(
+        function () {
+          if (tab !== 'agents') return [];
+          return state.agents.filter(function (agent) {
+            if (!normalizedQuery) return true;
+            if (agent.name.toLowerCase().includes(normalizedQuery)) return true;
+            if (agent.role.toLowerCase().includes(normalizedQuery)) return true;
+            return agent.abilities.some(function (ability) {
+              return (
+                ability.name.toLowerCase().includes(normalizedQuery) ||
+                ability.desc.toLowerCase().includes(normalizedQuery)
+              );
+            });
+          });
+        },
+        [tab, normalizedQuery, state.agents],
+      );
+
+      const mapRows = React.useMemo(
+        function () {
+          if (tab !== 'maps') return [];
+          return state.maps.filter(function (map) {
+            if (!normalizedQuery) return true;
+            if (map.name.toLowerCase().includes(normalizedQuery)) return true;
+            return map.sites.some(function (site) {
+              if (site.site.toLowerCase().includes(normalizedQuery)) return true;
+              return site.callouts.some(function (callout) {
+                return callout.toLowerCase().includes(normalizedQuery);
+              });
+            });
+          });
+        },
+        [tab, normalizedQuery, state.maps],
+      );
+
+      const toggle = function (id) {
+        setExpanded(function (current) {
+          return current === id ? '' : id;
+        });
+      };
+
+      const rows = tab === 'agents' ? agentRows : mapRows;
+      const hasData = state.agents.length > 0 || state.maps.length > 0;
+      const busy = state.status === 'loading';
+      const body = [];
+
+      if (busy && !hasData) {
+        body.push(
+          h('div', { key: 'loading', className: 'dsv-status', role: 'status' }, t('loading')),
+        );
+      } else if (state.status === 'error' && !hasData) {
+        body.push(
+          h(
+            'div',
+            { key: 'error', className: 'dsv-status', role: 'alert' },
+            h('div', null, state.error),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dsv-retry',
+                style: { marginTop: 10 },
+                onClick: function () { run(true); },
+              },
+              t('retry'),
+            ),
+          ),
+        );
+      } else {
+        if (state.status === 'error') {
+          body.push(
+            h(
+              'div',
+              { key: 'banner-error', className: 'dsv-banner dsv-banner-error', role: 'alert' },
+              h('span', { className: 'dsv-banner-text', title: state.detail }, state.error),
+              h(
+                'button',
+                { type: 'button', className: 'dsv-retry', onClick: function () { run(true); } },
+                t('retry'),
+              ),
+            ),
+          );
+        } else if (busy) {
+          body.push(
+            h(
+              'div',
+              { key: 'banner-busy', className: 'dsv-banner', role: 'status' },
+              h('span', { className: 'dsv-banner-text' }, t('refreshing')),
+            ),
+          );
+        } else if (state.partial) {
+          body.push(
+            h(
+              'div',
+              { key: 'banner-partial', className: 'dsv-banner', role: 'status' },
+              h('span', { className: 'dsv-banner-text' }, t('partial')),
+            ),
+          );
+        }
+
+        if (!rows.length) {
+          body.push(h('div', { key: 'empty', className: 'dsv-status' }, t('empty')));
+        }
+
+        if (tab === 'agents') {
+          for (const agent of agentRows) {
+            const isOpen = expanded === agent.id;
+            body.push(
+              h(
+                'div',
+                { key: agent.id, className: 'dsv-row' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsv-row-head',
+                    'aria-expanded': isOpen,
+                    onClick: function () { toggle(agent.id); },
+                  },
+                  h('span', { className: 'dsv-row-name' }, agent.name),
+                  agent.role ? h('span', { className: 'dsv-badge' }, agent.role) : null,
+                  h(
+                    'span',
+                    { className: 'dsv-keys' },
+                    agent.abilities
+                      .map(function (ability) { return ability.key; })
+                      .filter(Boolean)
+                      .join(' · '),
+                  ),
+                ),
+                isOpen
+                  ? h(
+                      'div',
+                      { className: 'dsv-abilities' },
+                      agent.abilities.map(function (ability) {
+                        return h(
+                          'div',
+                          { key: ability.key + ability.name, className: 'dsv-ability' },
+                          ability.key ? h('span', { className: 'dsv-key' }, ability.key) : null,
+                          h(
+                            'div',
+                            { className: 'dsv-ability-main' },
+                            h('div', { className: 'dsv-ability-name' }, ability.name),
+                            ability.desc ? h('div', { className: 'dsv-ability-desc' }, ability.desc) : null,
+                          ),
+                        );
+                      }),
+                    )
+                  : null,
+              ),
+            );
+          }
+        } else {
+          for (const map of mapRows) {
+            const isOpen = expanded === map.id;
+            const total = map.sites.reduce(function (sum, site) { return sum + site.callouts.length; }, 0);
+            body.push(
+              h(
+                'div',
+                { key: map.id, className: 'dsv-row' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsv-row-head',
+                    'aria-expanded': isOpen,
+                    onClick: function () { toggle(map.id); },
+                  },
+                  h('span', { className: 'dsv-row-name' }, map.name),
+                  h('span', { className: 'dsv-keys' }, t('count', total)),
+                ),
+                isOpen
+                  ? h(
+                      'div',
+                      { className: 'dsv-sites' },
+                      map.sites.map(function (site) {
+                        return h(
+                          'div',
+                          { key: site.site, className: 'dsv-site' },
+                          h('div', { className: 'dsv-site-name' }, site.site),
+                          h(
+                            'div',
+                            { className: 'dsv-chips' },
+                            site.callouts.map(function (callout) {
+                              return h('span', { key: callout, className: 'dsv-chip' }, callout);
+                            }),
+                          ),
+                        );
+                      }),
+                    )
+                  : null,
+              ),
+            );
+          }
+        }
+      }
+
+      const updated = state.at
+        ? t('updated', SOURCE, new Date(state.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))
+        : SOURCE;
+
+      return h(
+        React.Fragment,
+        null,
+        h('style', { key: 'style', dangerouslySetInnerHTML: { __html: CSS } }),
+        open
+          ? h(
+              'section',
+              {
+                key: 'panel',
+                ref: panelRef,
+                className: 'dsv-panel',
+                'aria-label': t('title'),
+                role: 'dialog',
+              },
+              h(
+                'header',
+                { className: 'dsv-head' },
+                h('span', { className: 'dsv-title' }, t('title')),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsv-icon-btn',
+                    title: t('refresh'),
+                    'aria-label': t('refresh'),
+                    disabled: busy,
+                    onClick: function () { run(true); },
+                  },
+                  '↻',
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsv-icon-btn',
+                    title: t('close'),
+                    'aria-label': t('close'),
+                    onClick: function () { setOpen(false); },
+                  },
+                  '✕',
+                ),
+              ),
+              h(
+                'div',
+                { className: 'dsv-search' },
+                h('input', {
+                  ref: inputRef,
+                  type: 'search',
+                  value: query,
+                  placeholder: tab === 'agents' ? t('searchAgents') : t('searchMaps'),
+                  'aria-label': tab === 'agents' ? t('searchAgents') : t('searchMaps'),
+                  onChange: function (event) { setQuery(event.target.value); },
+                }),
+              ),
+              h(
+                'div',
+                { className: 'dsv-tabs' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsv-tab',
+                    'aria-pressed': tab === 'agents',
+                    onClick: function () { setTab('agents'); setExpanded(''); },
+                  },
+                  t('tabAgents'),
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsv-tab',
+                    'aria-pressed': tab === 'maps',
+                    onClick: function () { setTab('maps'); setExpanded(''); },
+                  },
+                  t('tabMaps'),
+                ),
+              ),
+              h('div', { className: 'dsv-body' }, body),
+              h(
+                'footer',
+                { className: 'dsv-foot' },
+                h('span', null, updated),
+                h('span', null, t('hint')),
+              ),
+            )
+          : null,
+        h(
+          'button',
+          {
+            key: 'pill',
+            ref: pillRef,
+            type: 'button',
+            className: 'dsv-pill',
+            'aria-expanded': open,
+            'aria-label': t('title'),
+            title: t('title'),
+            onClick: function () { setOpen(function (value) { return !value; }); },
+          },
+          h('span', { className: 'dsv-pill-dot' }),
+          h('span', null, t('open')),
+        ),
+      );
+    }
+
+    return {
+      inject: ['slots'],
+      apply(ctx) {
+        lang = resolveLanguage(ctx);
+        ui = lang === 'en-US' ? EN : ZH;
+        ctx.slots.inject('shell.overlay', function () {
+          return ctx.slots.register({ name: 'shell.overlay', id: 'valorant-lookup', order: 40 }, Launcher);
+        });
+      },
+    };
+  },
+});

@@ -1,0 +1,3 @@
+- insert:
+    - id: valorant-lookup
+      name: '@local/valorant-lookup'
