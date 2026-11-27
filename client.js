@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({
     const SOURCE = 'valorant-api.com';
     const LINEUPS_CDN = 'https://cdn.jsdelivr.net/gh/Tsukiiiiiovo/valo-lookup@main/data/lineups.json';
     const LINEUPS_RAW = 'https://raw.githubusercontent.com/Tsukiiiiiovo/valo-lookup/main/data/lineups.json';
+    const API_BASE = 'https://valorant-lookup-api.tsukiiiiiovo.workers.dev';
     const TTL = 10 * 60 * 1000;
     const TIMEOUT = 15000;
     const POLL = 5000;
@@ -47,6 +48,40 @@ window.__ModuleLoader__.load({
       noVideo: '這個點位還沒有影片。在 data/lineups.json 填 video.id 就會顯示。',
       clipRange: '片段 {0}',
       justNow: '剛剛',
+      signIn: '登入',
+      signOut: '登出',
+      contribute: '投稿點位',
+      mySubmissions: '我的投稿',
+      backToList: '回列表',
+      authTitle: '登入或註冊',
+      email: 'Email',
+      password: '密碼（至少 8 碼）',
+      registerAction: '註冊新帳號',
+      loginAction: '登入',
+      authInvalid: '請填寫 Email 與至少 8 碼的密碼。',
+      authFailed: '驗證失敗：',
+      ipLimit: '這個 IP 已經註冊過帳號，請直接登入。',
+      needLogin: '請先登入才能投稿。',
+      submitTitle: '新增點位',
+      fieldTitle: '標題',
+      fieldMap: '地圖',
+      fieldSite: '區域',
+      fieldAgent: '特務',
+      fieldAbility: '技能',
+      fieldSteps: '步驟（一行一步）',
+      fieldVideo: '影片 ID（YouTube / Bilibili，可留空）',
+      fieldStart: '開始秒數',
+      fieldEnd: '結束秒數',
+      fieldFull: '完整影片網址',
+      send: '送出',
+      submitInvalid: '請填標題（至少 3 字）與至少一個步驟。',
+      submitDone: '已送出，等待審核。',
+      statusPending: '待審核',
+      statusApproved: '已通過',
+      statusRejected: '已退回',
+      noMine: '還沒有投稿。',
+      community: '社群',
+      refreshLoginNote: '重新整理頁面後需要重新登入。',
     };
 
     const EN = {
@@ -83,6 +118,40 @@ window.__ModuleLoader__.load({
       noVideo: 'No video for this lineup yet. Set video.id in data/lineups.json.',
       clipRange: 'Clip {0}',
       justNow: 'just now',
+      signIn: 'Sign in',
+      signOut: 'Sign out',
+      contribute: 'Submit lineup',
+      mySubmissions: 'My submissions',
+      backToList: 'Back',
+      authTitle: 'Sign in or register',
+      email: 'Email',
+      password: 'Password (8+ characters)',
+      registerAction: 'Create account',
+      loginAction: 'Sign in',
+      authInvalid: 'Enter an email and a password of at least 8 characters.',
+      authFailed: 'Sign-in failed: ',
+      ipLimit: 'An account already exists for this IP; sign in instead.',
+      needLogin: 'Sign in before submitting.',
+      submitTitle: 'New lineup',
+      fieldTitle: 'Title',
+      fieldMap: 'Map',
+      fieldSite: 'Site',
+      fieldAgent: 'Agent',
+      fieldAbility: 'Ability',
+      fieldSteps: 'Steps (one per line)',
+      fieldVideo: 'Video id (YouTube / Bilibili, optional)',
+      fieldStart: 'Start (s)',
+      fieldEnd: 'End (s)',
+      fieldFull: 'Full video URL',
+      send: 'Send',
+      submitInvalid: 'Enter a title (3+ characters) and at least one step.',
+      submitDone: 'Sent. Waiting for review.',
+      statusPending: 'Pending',
+      statusApproved: 'Approved',
+      statusRejected: 'Rejected',
+      noMine: 'No submissions yet.',
+      community: 'Community',
+      refreshLoginNote: 'Reloading the page signs you out.',
     };
 
     let lang = 'zh-TW';
@@ -225,7 +294,7 @@ window.__ModuleLoader__.load({
       return cache;
     }
 
-    async function fetchLineups(signal) {
+    async function fetchRepoLineups(signal) {
       const stamp = '?t=' + Date.now();
       const urls = [LINEUPS_CDN + stamp, LINEUPS_RAW + stamp];
       let lastError = null;
@@ -238,6 +307,13 @@ window.__ModuleLoader__.load({
         }
       }
       throw lastError || new Error('lineups unavailable');
+    }
+
+    async function fetchCommunityLineups(signal) {
+      const body = await fetchJson(API_BASE + '/api/lineups', signal);
+      return normalizeLineups(body).map(function (entry) {
+        return { ...entry, source: 'community' };
+      });
     }
 
     function resolveLanguage(ctx) {
@@ -277,7 +353,28 @@ window.__ModuleLoader__.load({
 .dsv-tab { flex: 1; padding: 6px 6px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .dsv-tab[aria-pressed="true"] { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
 .dsv-tab:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
-.dsv-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.dsv-tools { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.dsv-tools-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.dsv-mini { padding: 3px 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l1); background: transparent; color: var(--dsw-alias-label-secondary); font-family: inherit; font-size: 11px; cursor: pointer; }
+.dsv-mini:hover { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-border-l2); }
+.dsv-mini:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.dsv-who { color: var(--dsw-alias-label-secondary); font-size: 11px; max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsv-form { display: flex; flex-direction: column; gap: 8px; padding: 4px 4px 10px; }
+.dsv-field { display: flex; flex-direction: column; gap: 3px; }
+.dsv-field-label { color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.dsv-input, .dsv-textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 7px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 12px; }
+.dsv-input:focus, .dsv-textarea:focus { outline: none; border-color: var(--dsw-alias-brand-primary); }
+.dsv-textarea { min-height: 76px; resize: vertical; }
+.dsv-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.dsv-actions { display: flex; align-items: center; gap: 6px; }
+.dsv-primary { padding: 6px 14px; border-radius: 8px; border: 1px solid var(--dsw-alias-brand-primary); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); font-family: inherit; font-size: 12px; cursor: pointer; }
+.dsv-primary[disabled] { opacity: .55; cursor: default; }
+.dsv-primary:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.dsv-form-error { color: var(--dsw-alias-state-error-primary); font-size: 11px; line-height: 1.5; }
+.dsv-form-ok { color: var(--dsw-alias-state-success-primary); font-size: 11px; line-height: 1.5; }
+.dsv-pill-status { flex: none; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1); color: var(--dsw-alias-label-secondary); font-size: 10px; }
+.dsv-pill-status[data-status="approved"] { color: var(--dsw-alias-state-success-primary); border-color: var(--dsw-alias-state-success-primary); }
+.dsv-pill-status[data-status="rejected"] { color: var(--dsw-alias-state-error-primary); border-color: var(--dsw-alias-state-error-primary); }
 .dsv-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .dsv-toggle input { accent-color: var(--dsw-alias-brand-primary); }
 .dsv-body { flex: 1; overflow-y: auto; padding: 2px 8px 10px; }
@@ -435,6 +532,417 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function LineupsView(props) {
+      const rows = props.rows || [];
+      const total = props.total || 0;
+      const [view, setView] = React.useState('list');
+      const [auth, setAuth] = React.useState(null);
+      const [authForm, setAuthForm] = React.useState({ mode: 'login', email: '', password: '', busy: false, error: '' });
+      const [form, setForm] = React.useState({
+        title: '',
+        map: '',
+        site: '',
+        agent: '',
+        ability: '',
+        steps: '',
+        videoId: '',
+        start: '',
+        end: '',
+        full: '',
+      });
+      const [submitState, setSubmitState] = React.useState({ busy: false, error: '', done: '' });
+      const [mine, setMine] = React.useState({ busy: false, error: '', rows: [] });
+
+      const request = React.useCallback(function (path, options) {
+        return fetch(API_BASE + path, options).then(async function (response) {
+          const raw = await response.text();
+          let body = null;
+          try {
+            body = raw ? JSON.parse(raw) : null;
+          } catch {
+            body = null;
+          }
+          if (!response.ok) {
+            const failure = new Error((body && body.error) || 'HTTP ' + response.status);
+            failure.status = response.status;
+            throw failure;
+          }
+          return body;
+        });
+      }, []);
+
+      const setField = function (key, value) {
+        setForm(function (previous) {
+          const next = { ...previous };
+          next[key] = value;
+          return next;
+        });
+      };
+
+      const field = function (key, label, extra) {
+        return h(
+          'label',
+          { key: key, className: 'dsv-field' },
+          h('span', { className: 'dsv-field-label' }, label),
+          h(
+            'input',
+            Object.assign(
+              {
+                className: 'dsv-input',
+                value: form[key],
+                onChange: function (event) { setField(key, event.target.value); },
+              },
+              extra || {},
+            ),
+          ),
+        );
+      };
+
+      const doAuth = function (event) {
+        event.preventDefault();
+        if (authForm.busy) return;
+        const email = authForm.email.trim();
+        const password = authForm.password;
+        if (!email || password.length < 8) {
+          setAuthForm(function (previous) { return { ...previous, error: t('authInvalid') }; });
+          return;
+        }
+        setAuthForm(function (previous) { return { ...previous, busy: true, error: '' }; });
+        request('/api/' + (authForm.mode === 'register' ? 'register' : 'login'), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        })
+          .then(function (body) {
+            setAuth({ token: body.token, email: body.user.email });
+            setAuthForm({ mode: 'login', email: '', password: '', busy: false, error: '' });
+            setSubmitState({ busy: false, error: '', done: '' });
+            setView('submit');
+          })
+          .catch(function (error) {
+            const message = error.status === 429 ? t('ipLimit') : t('authFailed') + ' ' + error.message;
+            setAuthForm(function (previous) { return { ...previous, busy: false, error: message }; });
+          });
+      };
+
+      const doSubmit = function (event) {
+        event.preventDefault();
+        if (!auth || submitState.busy) return;
+        const title = form.title.trim();
+        const steps = form.steps
+          .split(/\r?\n/)
+          .map(function (line) { return line.trim(); })
+          .filter(Boolean);
+        if (title.length < 3 || !steps.length) {
+          setSubmitState({ busy: false, error: t('submitInvalid'), done: '' });
+          return;
+        }
+        setSubmitState({ busy: true, error: '', done: '' });
+        request('/api/lineups', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer ' + auth.token },
+          body: JSON.stringify({
+            title,
+            map: form.map.trim(),
+            site: form.site.trim(),
+            agent: form.agent.trim(),
+            ability: form.ability.trim(),
+            steps,
+            video: {
+              provider: 'youtube',
+              id: form.videoId.trim(),
+              start: Number(form.start) || 0,
+              end: Number(form.end) || 0,
+              full: form.full.trim(),
+            },
+          }),
+        })
+          .then(function () {
+            setSubmitState({ busy: false, error: '', done: t('submitDone') });
+            setForm({ title: '', map: '', site: '', agent: '', ability: '', steps: '', videoId: '', start: '', end: '', full: '' });
+            props.onRefresh();
+          })
+          .catch(function (error) {
+            setSubmitState({ busy: false, error: error.message, done: '' });
+          });
+      };
+
+      const loadMine = function () {
+        if (!auth) {
+          setView('auth');
+          return;
+        }
+        setMine({ busy: true, error: '', rows: [] });
+        setView('mine');
+        request('/api/my/lineups', { headers: { authorization: 'Bearer ' + auth.token } })
+          .then(function (body) {
+            setMine({ busy: false, error: '', rows: (body && body.lineups) || [] });
+          })
+          .catch(function (error) {
+            setMine({ busy: false, error: error.message, rows: [] });
+          });
+      };
+
+      const signOut = function () {
+        if (auth) {
+          request('/api/logout', { method: 'POST', headers: { authorization: 'Bearer ' + auth.token } }).catch(function () {});
+        }
+        setAuth(null);
+        setView('list');
+      };
+
+      const tools = h(
+        'div',
+        { className: 'dsv-tools' },
+        h(
+          'div',
+          { className: 'dsv-tools-line' },
+          h(
+            'label',
+            { className: 'dsv-toggle' },
+            h('input', {
+              type: 'checkbox',
+              checked: !!props.auto,
+              onChange: function (event) { props.onAutoChange(event.target.checked); },
+            }),
+            t('autoUpdate'),
+          ),
+          h('span', null, props.stamp || ''),
+        ),
+        h(
+          'div',
+          { className: 'dsv-tools-line' },
+          h(
+            'div',
+            { className: 'dsv-actions' },
+            auth
+              ? h('span', { className: 'dsv-who', title: auth.email }, auth.email)
+              : h('button', { type: 'button', className: 'dsv-mini', onClick: function () { setView('auth'); } }, t('signIn')),
+            h(
+              'button',
+              { type: 'button', className: 'dsv-mini', onClick: function () { setView(auth ? 'submit' : 'auth'); } },
+              t('contribute'),
+            ),
+            h('button', { type: 'button', className: 'dsv-mini', onClick: loadMine }, t('mySubmissions')),
+          ),
+          auth ? h('button', { type: 'button', className: 'dsv-mini', onClick: signOut }, t('signOut')) : null,
+        ),
+      );
+
+      const content = [];
+
+      if (view === 'auth') {
+        content.push(
+          h(
+            'div',
+            { key: 'auth', className: 'dsv-form' },
+            h('div', { className: 'dsv-card-meta' }, t('authTitle')),
+            h(
+              'div',
+              { className: 'dsv-actions' },
+              h(
+                'button',
+                { type: 'button', className: 'dsv-mini', 'aria-pressed': authForm.mode === 'login', onClick: function () { setAuthForm(function (prev) { return { ...prev, mode: 'login', error: '' }; }); } },
+                t('loginAction'),
+              ),
+              h(
+                'button',
+                { type: 'button', className: 'dsv-mini', 'aria-pressed': authForm.mode === 'register', onClick: function () { setAuthForm(function (prev) { return { ...prev, mode: 'register', error: '' }; }); } },
+                t('registerAction'),
+              ),
+            ),
+            h(
+              'form',
+              { onSubmit: doAuth, className: 'dsv-form' },
+              h(
+                'label',
+                { className: 'dsv-field' },
+                h('span', { className: 'dsv-field-label' }, t('email')),
+                h('input', {
+                  className: 'dsv-input',
+                  type: 'email',
+                  value: authForm.email,
+                  autoComplete: 'email',
+                  onChange: function (event) { setAuthForm(function (prev) { return { ...prev, email: event.target.value }; }); },
+                }),
+              ),
+              h(
+                'label',
+                { className: 'dsv-field' },
+                h('span', { className: 'dsv-field-label' }, t('password')),
+                h('input', {
+                  className: 'dsv-input',
+                  type: 'password',
+                  value: authForm.password,
+                  autoComplete: 'current-password',
+                  onChange: function (event) { setAuthForm(function (prev) { return { ...prev, password: event.target.value }; }); },
+                }),
+              ),
+              authForm.error ? h('div', { className: 'dsv-form-error' }, authForm.error) : null,
+              h(
+                'div',
+                { className: 'dsv-actions' },
+                h('button', { type: 'submit', className: 'dsv-primary', disabled: authForm.busy }, authForm.mode === 'register' ? t('registerAction') : t('loginAction')),
+                h('button', { type: 'button', className: 'dsv-mini', onClick: function () { setView('list'); } }, t('backToList')),
+              ),
+              h('div', { className: 'dsv-field-label' }, t('refreshLoginNote')),
+            ),
+          ),
+        );
+      } else if (view === 'submit') {
+        if (!auth) {
+          content.push(
+            h(
+              'div',
+              { key: 'need-auth', className: 'dsv-status' },
+              h('div', null, t('needLogin')),
+              h('button', { type: 'button', className: 'dsv-retry', style: { marginTop: 10 }, onClick: function () { setView('auth'); } }, t('signIn')),
+            ),
+          );
+        } else {
+          content.push(
+            h(
+              'form',
+              { key: 'submit', className: 'dsv-form', onSubmit: doSubmit },
+              h('div', { className: 'dsv-card-meta' }, t('submitTitle')),
+              field('title', t('fieldTitle'), { placeholder: 'A 大廳丟 A 點煙' }),
+              h(
+                'div',
+                { className: 'dsv-grid-2' },
+                field('map', t('fieldMap'), { placeholder: '義境空島' }),
+                field('site', t('fieldSite'), { placeholder: 'A' }),
+              ),
+              h(
+                'div',
+                { className: 'dsv-grid-2' },
+                field('agent', t('fieldAgent'), { placeholder: '歐門' }),
+                field('ability', t('fieldAbility'), { placeholder: '幽暗籠罩' }),
+              ),
+              h(
+                'label',
+                { className: 'dsv-field' },
+                h('span', { className: 'dsv-field-label' }, t('fieldSteps')),
+                h('textarea', {
+                  className: 'dsv-textarea',
+                  value: form.steps,
+                  onChange: function (event) { setField('steps', event.target.value); },
+                  placeholder: '站在 A 大廳木箱左後角\n準星對準右上方牆縫上緣\n往前一步跑投',
+                }),
+              ),
+              field('videoId', t('fieldVideo'), { placeholder: 'VIDEO_ID' }),
+              h(
+                'div',
+                { className: 'dsv-grid-2' },
+                field('start', t('fieldStart'), { type: 'number', min: 0 }),
+                field('end', t('fieldEnd'), { type: 'number', min: 0 }),
+              ),
+              field('full', t('fieldFull'), { type: 'url', placeholder: 'https://www.youtube.com/watch?v=…' }),
+              submitState.error ? h('div', { className: 'dsv-form-error' }, submitState.error) : null,
+              submitState.done ? h('div', { className: 'dsv-form-ok' }, submitState.done) : null,
+              h(
+                'div',
+                { className: 'dsv-actions' },
+                h('button', { type: 'submit', className: 'dsv-primary', disabled: submitState.busy }, t('send')),
+                h('button', { type: 'button', className: 'dsv-mini', onClick: function () { setView('list'); } }, t('backToList')),
+              ),
+            ),
+          );
+        }
+      } else if (view === 'mine') {
+        if (mine.error) {
+          content.push(h('div', { key: 'mine-error', className: 'dsv-banner dsv-banner-error', role: 'alert' }, h('span', { className: 'dsv-banner-text' }, mine.error)));
+        } else if (mine.busy) {
+          content.push(h('div', { key: 'mine-busy', className: 'dsv-status' }, t('loading')));
+        } else if (!mine.rows.length) {
+          content.push(h('div', { key: 'mine-empty', className: 'dsv-status' }, t('noMine')));
+        }
+        for (const row of mine.rows) {
+          const label = row.status === 'approved' ? t('statusApproved') : row.status === 'rejected' ? t('statusRejected') : t('statusPending');
+          content.push(
+            h(
+              'div',
+              { key: row.id, className: 'dsv-row' },
+              h(
+                'div',
+                { className: 'dsv-row-head', style: { cursor: 'default' } },
+                h('span', { className: 'dsv-row-name' }, row.title || row.id),
+                h('span', { className: 'dsv-pill-status', 'data-status': row.status }, label),
+              ),
+            ),
+          );
+        }
+        content.push(
+          h(
+            'div',
+            { key: 'mine-back', className: 'dsv-actions', style: { padding: '8px 4px' } },
+            h('button', { type: 'button', className: 'dsv-mini', onClick: function () { setView('list'); } }, t('backToList')),
+          ),
+        );
+      } else {
+        if (props.status === 'error' && !total) {
+          content.push(
+            h(
+              'div',
+              { key: 'l-error', className: 'dsv-status', role: 'alert' },
+              h('div', null, props.error || t('lineupsError')),
+              h('button', { type: 'button', className: 'dsv-retry', style: { marginTop: 10 }, onClick: props.onRefresh }, t('retry')),
+            ),
+          );
+        } else if (!total) {
+          content.push(h('div', { key: 'l-empty', className: 'dsv-status' }, t('lineupsEmpty')));
+        } else {
+          if (props.status === 'error') {
+            content.push(
+              h(
+                'div',
+                { key: 'l-banner', className: 'dsv-banner dsv-banner-error', role: 'alert' },
+                h('span', { className: 'dsv-banner-text' }, props.error || t('lineupsError')),
+                h('button', { type: 'button', className: 'dsv-retry', onClick: props.onRefresh }, t('retry')),
+              ),
+            );
+          }
+          if (!rows.length) {
+            content.push(h('div', { key: 'l-nomatch', className: 'dsv-status' }, t('lineupsNoMatch')));
+          }
+          for (const entry of rows) {
+            const isOpen = props.expanded === entry.id;
+            content.push(
+              h(
+                'div',
+                { key: entry.id, className: 'dsv-card' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsv-card-head',
+                    'aria-expanded': isOpen,
+                    onClick: function () { props.onToggle(entry.id); },
+                  },
+                  h('span', { className: 'dsv-card-title' }, entry.title),
+                  entry.demo ? h('span', { className: 'dsv-tag dsv-tag-demo' }, t('demo')) : null,
+                  entry.source === 'community' ? h('span', { className: 'dsv-tag' }, t('community')) : null,
+                  entry.map ? h('span', { className: 'dsv-tag' }, entry.map + (entry.site ? ' · ' + entry.site : '')) : null,
+                ),
+                isOpen
+                  ? h(
+                      'div',
+                      { className: 'dsv-card-body' },
+                      h('div', { className: 'dsv-card-meta' }, [entry.agent, entry.ability].filter(Boolean).join(' · ')),
+                      entry.steps.length
+                        ? h('ol', { className: 'dsv-steps' }, entry.steps.map(function (step, index) { return h('li', { key: index }, step); }))
+                        : null,
+                      h(VideoBlock, { video: entry.video, title: entry.title }),
+                    )
+                  : null,
+              ),
+            );
+          }
+        }
+      }
+
+      return h(React.Fragment, null, tools, content);
+    }
+
     function Launcher() {
       const [open, setOpen] = React.useState(false);
       const [tab, setTab] = React.useState('agents');
@@ -524,21 +1032,13 @@ window.__ModuleLoader__.load({
         setLineups(function (previous) {
           return { status: 'loading', entries: previous.entries, at: previous.at, error: '', updatedAt: previous.updatedAt };
         });
-        fetchLineups(controller.signal).then(
-          function (result) {
-            clearTimeout(timer);
-            if (lineupsReqRef.current !== token) return;
-            setLineups({
-              status: 'ready',
-              entries: result.entries,
-              at: Date.now(),
-              error: '',
-              updatedAt: result.updatedAt,
-            });
-          },
-          function (error) {
-            clearTimeout(timer);
-            if (lineupsReqRef.current !== token) return;
+        Promise.allSettled([fetchRepoLineups(controller.signal), fetchCommunityLineups(controller.signal)]).then(function (results) {
+          clearTimeout(timer);
+          if (lineupsReqRef.current !== token) return;
+          const repo = results[0].status === 'fulfilled' ? results[0].value : null;
+          const community = results[1].status === 'fulfilled' ? results[1].value : null;
+          if (!repo && !community) {
+            const error = results[0].reason || results[1].reason;
             const aborted = error && error.name === 'AbortError';
             setLineups(function (previous) {
               return {
@@ -549,8 +1049,25 @@ window.__ModuleLoader__.load({
                 updatedAt: previous.updatedAt,
               };
             });
-          },
-        );
+            return;
+          }
+          const merged = [];
+          const seen = new Set();
+          const add = function (entry, source) {
+            if (!entry || !entry.id || seen.has(entry.id)) return;
+            seen.add(entry.id);
+            merged.push({ ...entry, source });
+          };
+          for (const entry of (repo ? repo.entries : [])) add(entry, 'repo');
+          for (const entry of (community || [])) add(entry, 'community');
+          setLineups({
+            status: 'ready',
+            entries: merged,
+            at: Date.now(),
+            error: '',
+            updatedAt: repo ? repo.updatedAt : '',
+          });
+        });
       }, []);
 
       React.useEffect(function () {
@@ -707,81 +1224,26 @@ window.__ModuleLoader__.load({
       const rows = tab === 'agents' ? agentRows : tab === 'maps' ? mapRows : lineupRows;
       const hasData = state.agents.length > 0 || state.maps.length > 0;
       const busy = state.status === 'loading';
+      const stampText = state.at ? new Date(state.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+      const lineupStamp = lineups.at ? new Date(lineups.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
       const body = [];
 
       if (tab === 'lineups') {
-        if (lineups.status === 'loading' && !lineups.entries.length) {
-          body.push(h('div', { key: 'l-loading', className: 'dsv-status', role: 'status' }, t('lineupsLoading')));
-        } else if (lineups.status === 'error' && !lineups.entries.length) {
-          body.push(
-            h(
-              'div',
-              { key: 'l-error', className: 'dsv-status', role: 'alert' },
-              h('div', null, lineups.error || t('lineupsError')),
-              h(
-                'button',
-                { type: 'button', className: 'dsv-retry', style: { marginTop: 10 }, onClick: function () { runLineups(); } },
-                t('retry'),
-              ),
-            ),
-          );
-        } else if (!lineups.entries.length) {
-          body.push(h('div', { key: 'l-empty', className: 'dsv-status' }, t('lineupsEmpty')));
-        } else {
-          if (lineups.status === 'error') {
-            body.push(
-              h(
-                'div',
-                { key: 'l-banner', className: 'dsv-banner dsv-banner-error', role: 'alert' },
-                h('span', { className: 'dsv-banner-text' }, lineups.error || t('lineupsError')),
-                h('button', { type: 'button', className: 'dsv-retry', onClick: function () { runLineups(); } }, t('retry')),
-              ),
-            );
-          }
-          if (!lineupRows.length) {
-            body.push(h('div', { key: 'l-nomatch', className: 'dsv-status' }, t('lineupsNoMatch')));
-          }
-          for (const entry of lineupRows) {
-            const isOpen = expanded === entry.id;
-            body.push(
-              h(
-                'div',
-                { key: entry.id, className: 'dsv-card' },
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'dsv-card-head',
-                    'aria-expanded': isOpen,
-                    onClick: function () { toggle(entry.id); },
-                  },
-                  h('span', { className: 'dsv-card-title' }, entry.title),
-                  entry.demo ? h('span', { className: 'dsv-tag dsv-tag-demo' }, t('demo')) : null,
-                  entry.map ? h('span', { className: 'dsv-tag' }, entry.map + (entry.site ? ' · ' + entry.site : '')) : null,
-                ),
-                isOpen
-                  ? h(
-                      'div',
-                      { className: 'dsv-card-body' },
-                      h(
-                        'div',
-                        { className: 'dsv-card-meta' },
-                        [entry.agent, entry.ability].filter(Boolean).join(' · '),
-                      ),
-                      entry.steps.length
-                        ? h(
-                            'ol',
-                            { className: 'dsv-steps' },
-                            entry.steps.map(function (step, index) { return h('li', { key: index }, step); }),
-                          )
-                        : null,
-                      h(VideoBlock, { video: entry.video, title: entry.title }),
-                    )
-                  : null,
-              ),
-            );
-          }
-        }
+        body.push(
+          h(LineupsView, {
+            key: 'lineups-view',
+            rows: lineupRows,
+            total: lineups.entries.length,
+            status: lineups.status,
+            error: lineups.error,
+            onRefresh: runLineups,
+            auto: auto,
+            onAutoChange: setAuto,
+            stamp: lineupStamp,
+            expanded: expanded,
+            onToggle: toggle,
+          }),
+        );
       } else if (busy && !hasData) {
         body.push(h('div', { key: 'loading', className: 'dsv-status', role: 'status' }, t('loading')));
       } else if (state.status === 'error' && !hasData) {
@@ -911,11 +1373,9 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const stamp = state.at ? new Date(state.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-      const lineupStamp = lineups.at ? new Date(lineups.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
       const updated = tab === 'lineups'
         ? (lineupStamp ? t('updated', 'GitHub', lineupStamp) : 'GitHub')
-        : (stamp ? t('updated', SOURCE, stamp) : SOURCE);
+        : (stampText ? t('updated', SOURCE, stampText) : SOURCE);
 
       return h(
         React.Fragment,
@@ -986,23 +1446,6 @@ window.__ModuleLoader__.load({
                   t('tabLineups'),
                 ),
               ),
-              tab === 'lineups'
-                ? h(
-                    'div',
-                    { className: 'dsv-tools' },
-                    h(
-                      'label',
-                      { className: 'dsv-toggle' },
-                      h('input', {
-                        type: 'checkbox',
-                        checked: auto,
-                        onChange: function (event) { setAuto(event.target.checked); },
-                      }),
-                      t('autoUpdate'),
-                    ),
-                    h('span', null, lineupStamp ? lineupStamp : ''),
-                  )
-                : null,
               h('div', { className: 'dsv-body' }, body),
               h('footer', { className: 'dsv-foot' }, h('span', null, updated), h('span', null, t('hint'))),
             )

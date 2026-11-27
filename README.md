@@ -49,6 +49,31 @@
 2. 面板「點位教學」分頁勾選 **自動更新**，每 5 秒抓一次，push 後幾秒內就看到新內容（走 raw 網址，CDN 版本會慢幾分鐘）。
 3. 右上 `↻` 可手動立即重抓。
 
+### 社群投稿（面板內）
+
+「點位教學」分頁上方有 **登入**、**投稿點位**、**我的投稿** 三個入口：
+
+1. **登入 / 註冊**：Email + 密碼（至少 8 碼）。同一個 IP 只能註冊一次；之後同一 IP 請直接登入。
+2. **投稿點位**：填標題、地圖、區域、特務、技能、步驟（一行一步）、影片 ID 與起訖秒數。送出後狀態是 **待審核**。
+3. **我的投稿**：看自己的投稿與狀態（待審核／已通過／已退回）。
+4. 通過審核的投稿會出現在列表，標籤顯示 **社群**；`data/lineups.json` 的內容標籤顯示地圖或 **示範**。
+
+登入狀態只在記憶體，**重新整理頁面就要重新登入**。
+
+### 審核
+
+通過 `ADMIN_TOKEN` 呼叫 API（面板目前沒有管理介面）：
+
+```powershell
+$admin = (Get-Content server\.admin-token -Raw).Trim()
+$api = 'https://valorant-lookup-api.tsukiiiiiovo.workers.dev'
+# 看待審
+Invoke-RestMethod "$api/api/admin/pending" -Headers @{ 'x-admin-token' = $admin }
+# 通過
+Invoke-RestMethod "$api/api/admin/review" -Method Post -ContentType 'application/json' `
+  -Headers @{ 'x-admin-token' = $admin } -Body '{"id":"<id>","action":"approve"}'
+```
+
 ## 使用方式
 
 1. 打開 Harness 頁面，右下角會出現「道具查詢」按鈕。
