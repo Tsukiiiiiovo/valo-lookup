@@ -73,6 +73,55 @@
 
 每次 push 到 `main`（或開 PR）時，GitHub Actions 會執行 `.github/workflows/check.yml`：`node --check` 檢查兩支 JS、驗證 locale/package JSON、確認 `package.json` 宣告的檔案都存在。
 
+## 後端 API（社群投稿）
+
+面板的投稿功能接的是自己部署的 Cloudflare Worker：
+
+- **API**：`https://valorant-lookup-api.tsukiiiiiovo.workers.dev`
+- **資料庫**：Cloudflare D1 `valorant-lookup`（表：`users`、`sessions`、`lineups`）
+- **程式**：`server/worker.js`、`server/schema.sql`、`server/wrangler.toml`
+
+### 端點
+
+| 方法 | 路徑 | 說明 |
+|---|---|---|
+| `POST` | `/api/register` | `{ email, password }` → `{ token }`；同一個 IP 只能註冊一次 |
+| `POST` | `/api/login` | `{ email, password }` → `{ token }` |
+| `POST` | `/api/logout` | 需 `Authorization: Bearer <token>` |
+| `GET` | `/api/me` | 需 token |
+| `GET` | `/api/lineups` | 公開；只回傳審核通過的點位 |
+| `POST` | `/api/lineups` | 需 token；送出的點位狀態為 `pending` |
+| `GET` | `/api/my/lineups` | 需 token；自己的投稿與狀態 |
+| `GET` | `/api/admin/pending` | 需 `x-admin-token` |
+| `POST` | `/api/admin/review` | 需 `x-admin-token`；`{ id, action: 'approve'｜'reject' }` |
+
+### 安全設計
+
+- 密碼用 PBKDF2-SHA256（100000 次迭代，Workers 上限）加隨機 salt。
+- session 是隨機 bearer token，資料庫只存它的 SHA-256。
+- 註冊時記錄 `CF-Connecting-IP`，`users.created_ip` 是唯一索引，因此**一個 IP 只能有一個帳號**。
+- 每個帳號最多 5 筆待審核投稿；新投稿一律 `pending`，要管理員用 `ADMIN_TOKEN` 放行才會出現在公開列表。
+- 沒有 cookie，CORS 為 `*`，所以 DSH 每次啟動換 port 也能用。
+
+### 部署指令（在 `server/`）
+
+```powershell
+npm install                     # 安裝 wrangler
+npx wrangler login              # 或設定 CLOUDFLARE_API_TOKEN
+npx wrangler d1 create valorant-lookup      # 記下 database_id 填進 wrangler.toml
+npx wrangler d1 execute valorant-lookup --remote --file=./schema.sql
+npx wrangler secret put ADMIN_TOKEN         # 貼上你自訂的管理金鑰
+npx wrangler deploy
+```
+
+`.admin-token`、`.dev.vars` 都在 `.gitignore` 裡，不會被推送。
+
+### 已知限制
+
+- **`.workers.dev` 在中國大陸多數網路連不上**。要給中國大陸使用者用，得綁自己的網域（Cloudflare 自訂網域仍可能不穩）。
+- 目前**沒有寄信驗證**：Email 只當帳號識別，沒有驗證信。要加驗證需要接 Resend/Brevo 之類服務並設定寄件網域。
+- 審核目前靠 API（`x-admin-token`），面板裡還沒有管理介面。
+
 ## 授權
 
 MIT，見 [LICENSE](LICENSE)。

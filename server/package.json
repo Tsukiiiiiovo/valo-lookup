@@ -1,0 +1,15 @@
+{
+  "name": "valorant-lookup-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:create": "wrangler d1 create valorant-lookup",
+    "db:migrate": "wrangler d1 execute valorant-lookup --remote --file=./schema.sql",
+    "secret:admin": "wrangler secret put ADMIN_TOKEN"
+  },
+  "devDependencies": {
+    "wrangler": "^4.168.0"
+  }
+}

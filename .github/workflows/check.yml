@@ -18,6 +18,7 @@ jobs:
         run: |
           node --check index.js
           node --check client.js
+          node --check server/worker.js
 
       - name: Validate JSON resources
         run: |

@@ -1,0 +1,12 @@
+name = "valorant-lookup-api"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Replace database_id after: npx wrangler d1 create valorant-lookup
+[[d1_databases]]
+binding = "DB"
+database_name = "valorant-lookup"
+database_id = "22dbdd83-8286-4ac5-bc89-99b92bc3dd11"
+
+# Set with: npx wrangler secret put ADMIN_TOKEN
+# ADMIN_TOKEN is read from env and never stored in this file.
